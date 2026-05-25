@@ -96,6 +96,10 @@ header {
     z-index: 1010;
 }
 
+body.dark-mode header {
+    background-color: var(--md3-surface-container);
+}
+
 .schedule-header {
 	max-width: 980px;
 	margin: 0 auto;

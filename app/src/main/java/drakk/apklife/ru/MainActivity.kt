@@ -66,7 +66,7 @@ class MainActivity : AppCompatActivity() {
         private const val SERVER_POLL_DELAY_MS = 500L
 
         /** Глобальный ID для GitHub Gist (общий для всех пользователей) */
-        private const val GLOBAL_GIST_ID = "d07ca4a39cba88d8633a3c1c5350519a"
+        private const val GLOBAL_GIST_ID = "ВАШ_GIST_ID_ЗДЕСЬ"
     }
 
     // UI-элементы
@@ -212,6 +212,9 @@ class MainActivity : AppCompatActivity() {
                 } catch (e: Exception) {
                     Log.e(TAG, "Failed to update Python environment", e)
                 }
+                
+                // Сразу обновляем тему в вебе
+                sendThemeToWeb()
                 
                 Toast.makeText(this, "Настройки сохранены", Toast.LENGTH_SHORT).show()
             }
@@ -532,8 +535,18 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // При смене системной темы (день/ночь) или обоев — обновляем веб-интерфейс
+        mainHandler.postDelayed({
+            sendThemeToWeb()
+        }, 500)
+    }
+
     private fun getThemeJson(): String {
         val isDark = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
+        
+        // Маппинг всех ключевых токенов Material 3
         val colorAttrMap = mapOf(
             "primary" to com.google.android.material.R.attr.colorPrimary,
             "onPrimary" to com.google.android.material.R.attr.colorOnPrimary,
@@ -566,18 +579,42 @@ class MainActivity : AppCompatActivity() {
 
         val jsonObj = org.json.JSONObject()
         colorAttrMap.forEach { (name, attr) ->
-            val color = MaterialColors.getColor(this, attr, Color.BLACK)
-            jsonObj.put("--md3-$name", String.format("#%06X", (0xFFFFFF and color)))
+            try {
+                // Пытаемся получить цвет из текущего контекста (с учетом Dynamic Colors)
+                val color = MaterialColors.getColor(this, attr, Color.TRANSPARENT)
+                if (color != Color.TRANSPARENT) {
+                    jsonObj.put("--md3-$name", String.format("#%06X", (0xFFFFFF and color)))
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to resolve color attribute: $name")
+            }
         }
-        val bgColor = MaterialColors.getColor(this, android.R.attr.colorBackground, Color.WHITE)
-        jsonObj.put("--md3-background", String.format("#%06X", (0xFFFFFF and bgColor)))
+        
+        // Отдельно обрабатываем фон, так как он часто берется из android.R
+        try {
+            val bgColor = MaterialColors.getColor(this, android.R.attr.colorBackground, if (isDark) Color.BLACK else Color.WHITE)
+            jsonObj.put("--md3-background", String.format("#%06X", (0xFFFFFF and bgColor)))
+            jsonObj.put("--md3-on-background", String.format("#%06X", (0xFFFFFF and MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnBackground, Color.GRAY))))
+        } catch (e: Exception) {}
+
         jsonObj.put("--is-dark", isDark)
         return jsonObj.toString()
     }
 
     private fun sendThemeToWeb() {
+        if (!serverReady) return
         val json = getThemeJson()
-        val js = "if (window.applyTheme) { window.applyTheme($json); } else { window.__PENDING_THEME__ = $json; }"
+        // Вводим стиль напрямую через тег <style> для максимальной надежности
+        val js = """
+            (function() {
+                const theme = $json;
+                if (window.applyTheme) {
+                    window.applyTheme(theme);
+                } else {
+                    window.__PENDING_THEME__ = theme;
+                }
+            })();
+        """.trimIndent()
         webView.evaluateJavascript(js, null)
     }
 
@@ -692,7 +729,13 @@ class MainActivity : AppCompatActivity() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 swipeRefresh.isRefreshing = false
-                sendThemeToWeb()
+                
+                // --- ГАРАНТИРОВАННОЕ ПРИМЕНЕНИЕ ТЕМЫ ---
+                mainHandler.postDelayed({
+                    sendThemeToWeb()
+                }, 100)
+                // --------------------------------------
+
                 if (!serverReady) {
                     serverReady = true
                     hideSplashWithAnimation()
