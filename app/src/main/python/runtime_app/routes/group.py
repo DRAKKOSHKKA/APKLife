@@ -60,3 +60,26 @@ def logs_page():
 
     lines = LOG_PATH.read_text(encoding="utf-8", errors="ignore").splitlines()[-200:]
     return jsonify({"lines": lines})
+
+
+@bp_group.route("/clear_cache", methods=["POST"])
+def clear_cache_endpoint():
+    """Purge server-side schedule cache."""
+    from services.cache_store import clear_all_cache
+    clear_all_cache()
+    return jsonify({"ok": True, "message": "Cache purged successfully"})
+
+
+@bp_group.route("/reset_metrics", methods=["POST"])
+def reset_metrics_endpoint():
+    """Reset in-memory server metrics."""
+    from services.metrics import reset_metrics
+    reset_metrics()
+    return jsonify({"ok": True, "message": "Metrics reset successfully"})
+
+
+@bp_group.route("/cache_raw", methods=["GET"])
+def get_cache_raw():
+    """Return raw cache data for debugging."""
+    from services.cache_store import read_cache_data
+    return jsonify(read_cache_data())

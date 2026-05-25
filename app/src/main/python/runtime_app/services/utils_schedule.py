@@ -50,7 +50,7 @@ def get_current_week() -> int:
     """Return current week id according to source platform formula."""
     today = datetime.now()
     epoch = datetime(1970, 1, 1)
-    return ((today - epoch).days // 7) + 11660
+    return ((today - epoch).days // 7) + 11659
 
 
 def get_academic_week_number(week_id: int) -> int:

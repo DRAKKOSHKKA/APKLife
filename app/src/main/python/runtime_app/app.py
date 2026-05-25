@@ -14,6 +14,7 @@ from services.logger import setup_logger
 from services.metrics import snapshot
 from services.version import get_version_status
 from services.calls import get_calls_context
+from services.time_utils import get_now, get_time_offset
 
 logger = setup_logger(__name__)
 
@@ -40,10 +41,13 @@ def create_app() -> Flask:
     def inject_global_data():
         """Inject global status into all templates."""
         test_time = request.args.get("test_time")
+        time_offset = get_time_offset()
         mock_data = request.args.get("mock_data")
-        now_msk = datetime.now(timezone(timedelta(hours=3)))
+        now_msk = get_now()
         ru_days = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]
+        ru_days_full = ["Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье"]
         today_short = ru_days[now_msk.weekday()]
+        today_full = ru_days_full[now_msk.weekday()]
 
         return {
             "version_status": get_version_status(),
@@ -55,8 +59,10 @@ def create_app() -> Flask:
             "supported_langs": ("ru",),
             "call_schedule": get_calls_context(test_time),
             "test_time": test_time,
+            "time_offset": time_offset,
             "mock_data": mock_data,
             "today_short": today_short,
+            "today_full": today_full,
             "now_msk": now_msk
         }
 

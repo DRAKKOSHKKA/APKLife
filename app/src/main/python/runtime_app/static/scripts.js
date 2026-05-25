@@ -128,7 +128,23 @@ async function loadDevData() {
 	if (localStorage.getItem(DEV_KEY) !== "true") return;
 	const status = document.getElementById("dev-status");
 	if (status) {
-		status.textContent = JSON.stringify(window.__SERVER_STATE__ || {}, null, 2);
+        try {
+            const response = await fetch("/group/metrics");
+            const metrics = await response.json();
+            const state = {
+                client: window.__SERVER_STATE__ || {},
+                server_metrics: metrics,
+                device: {
+                    userAgent: navigator.userAgent,
+                    platform: navigator.platform,
+                    language: navigator.language,
+                    cookiesEnabled: navigator.cookieEnabled
+                }
+            };
+            status.textContent = JSON.stringify(state, null, 2);
+        } catch (e) {
+            status.textContent = "Error loading metrics: " + e.message;
+        }
 	}
 }
 
@@ -241,10 +257,10 @@ if (btnHideCalls && modalCalls) {
 
 // Привязываем DEV модалки
 if (openDevOptionsBtn && modalDevOptions) {
-    openDevOptionsBtn.onclick = (event) => {
+    openDevOptionsBtn.onclick = async (event) => {
         event.preventDefault();
         showModal(modalDevOptions, openDevOptionsBtn);
-        loadDevData();
+        await loadDevData();
     };
 }
 
@@ -361,6 +377,16 @@ async function refreshScheduleInBackground() {
 }
 
 /**
+ * Возвращает текущее время с учетом смещения (Mock Time).
+ */
+function getNow() {
+    const realNow = new Date();
+    const offset = (window.__SERVER_STATE__ && window.__SERVER_STATE__.timeOffset) || 0;
+    if (offset === 0) return realNow;
+    return new Date(realNow.getTime() + offset * 1000);
+}
+
+/**
  * Автоматический таймер обратного отсчета до конца пары или перемены.
  * Обновляется каждую секунду и отображает оставшееся время в MD3 стиле.
  */
@@ -395,7 +421,7 @@ function initCountdownTimer() {
     const endDate = new Date(endIso);
 
     const update = () => {
-        const now = new Date();
+        const now = getNow();
         const diff = endDate - now;
 
         if (diff <= 0) {
@@ -416,6 +442,13 @@ function initCountdownTimer() {
         const timeStr = `${mStr}:${sStr}`;
 
         if (mainDisplay) mainDisplay.textContent = timeStr;
+
+        // Добавляем проверку, если нужно обновить имя пары
+        const lessonNameEl = document.getElementById("lesson-name");
+        if (lessonNameEl && window.__CURRENT_LESSON_NAME__) {
+            lessonNameEl.textContent = window.__CURRENT_LESSON_NAME__;
+        }
+
         modalDisplays.forEach(d => {
             d.textContent = `Осталось ${timeStr}`;
         });
@@ -493,9 +526,67 @@ function setupDevModeUnlock() {
 }
 
 /**
+ * Обновляет индикатор активных режимов разработчика.
+ */
+function updateDevStatusIndicator() {
+    const container = document.getElementById("dev-active-modes");
+    const chipsWrap = document.getElementById("dev-mode-chips");
+    if (!container || !chipsWrap) return;
+
+    const urlParams = new URLSearchParams(window.location.search);
+    const activeModes = [];
+
+    // 1. Проверка DEV режима
+    if (localStorage.getItem(DEV_KEY) === "true") {
+        activeModes.push({ label: "DEV", icon: "bi-cpu-fill", class: "" });
+    }
+
+    // 2. Проверка смещения времени
+    if (urlParams.has("time_offset") || urlParams.has("test_time")) {
+        activeModes.push({ label: "MOCK TIME", icon: "bi-clock-history", class: "chip-info" });
+    }
+
+    // 3. Проверка MOCK данных
+    if (urlParams.has("mock_data") && urlParams.get("mock_data") !== "none") {
+        activeModes.push({ label: "MOCK DATA", icon: "bi-database-fill-exclamation", class: "chip-warning" });
+    }
+
+    // 4. Проверка внедрения предмета
+    if (urlParams.has("inject_subject")) {
+        activeModes.push({ label: "INJECTED", icon: "bi-plus-circle-fill", class: "chip-warning" });
+    }
+
+    // 5. Проверка флагов (через LocalStorage, так как они в debug.js)
+    const flags = JSON.parse(localStorage.getItem("debug_flags") || "{}");
+    if (flags.debugAnimations) {
+        activeModes.push({ label: "SLOW-MO", icon: "bi-hourglass-split", class: "chip-info" });
+    }
+    if (flags.newUI) {
+        activeModes.push({ label: "NEW UI", icon: "bi-palette", class: "chip-info" });
+    }
+
+    // 6. Проверка оверлея
+    if (localStorage.getItem("debug_overlay") === "true") {
+        activeModes.push({ label: "OVERLAY", icon: "bi-layers-half", class: "chip-info" });
+    }
+
+    if (activeModes.length > 0) {
+        container.classList.remove("d-none");
+        chipsWrap.innerHTML = activeModes.map(m => `
+            <div class="dev-mode-chip ${m.class}">
+                <i class="bi ${m.icon}"></i> ${m.label}
+            </div>
+        `).join("");
+    } else {
+        container.classList.add("d-none");
+    }
+}
+
+/**
  * Главный инициализатор страницы. Запускается, когда DOM полностью загружен.
  */
 document.addEventListener("DOMContentLoaded", () => {
+    updateDevStatusIndicator();
 	const groupInput = document.getElementById("group-input");
 	const suggestionsContainer = document.getElementById("suggestions-container");
 	const searchForm = document.getElementById("searchForm");
@@ -558,12 +649,24 @@ document.addEventListener("DOMContentLoaded", () => {
 		});
 	}
 
-	// 1. Очистка кэша LocalStorage
+	// 1. Очистка кэша
 	if (clearDevCacheBtn) {
-		clearDevCacheBtn.addEventListener("click", () => {
-			localStorage.clear();
-			alert("Локальный кэш (LocalStorage) успешно очищен!");
-			window.location.reload();
+		clearDevCacheBtn.addEventListener("click", async () => {
+			if (!confirm("Это очистит и локальный кэш браузера, и кэш на сервере. Продолжить?")) return;
+
+            try {
+                // Очистка на сервере
+                const response = await fetch("/group/clear_cache", { method: "POST" });
+                const result = await response.json();
+
+                // Очистка локально
+                localStorage.clear();
+
+                alert("Кэш успешно очищен везде! Приложение будет перезагружено.");
+                window.location.reload();
+            } catch (error) {
+                alert("Ошибка при очистке кэша: " + error.message);
+            }
 		});
 	}
 
@@ -628,8 +731,18 @@ document.addEventListener("DOMContentLoaded", () => {
 				alert("Введите время в формате ЧЧ:ММ (напр. 08:30)");
 				return;
 			}
+
+            // Расчет смещения для реалистичной симуляции
+            const [h, m] = time.split(":").map(Number);
+            const now = new Date();
+            const target = new Date(now);
+            target.setHours(h, m, 0, 0);
+
+            const offset = Math.floor((target.getTime() - now.getTime()) / 1000);
+
 			const url = new URL(window.location.href);
-			url.searchParams.set("test_time", time);
+			url.searchParams.set("time_offset", offset);
+            url.searchParams.delete("test_time"); // Заменяем старый метод новым
 
             // Сохраняем mock data если выбрано
             const mockData = document.getElementById("mock-data-select")?.value;
@@ -645,8 +758,18 @@ document.addEventListener("DOMContentLoaded", () => {
 
     // При загрузке страницы восстанавливаем значения в DEV панели
     const urlParams = new URLSearchParams(window.location.search);
-    if (testHighlightTime && urlParams.has("test_time")) {
-        testHighlightTime.value = urlParams.get("test_time");
+    const hasMockTime = urlParams.has("test_time") || urlParams.has("time_offset");
+
+    if (testHighlightTime && hasMockTime) {
+        if (urlParams.has("test_time")) {
+            testHighlightTime.value = urlParams.get("test_time");
+        } else if (urlParams.has("time_offset")) {
+            // Реверс-инжиниринг времени из оффсета для отображения в поле
+            const now = getNow();
+            const h = String(now.getHours()).padStart(2, '0');
+            const m = String(now.getMinutes()).padStart(2, '0');
+            testHighlightTime.value = `${h}:${m}`;
+        }
         localStorage.setItem("mock_time_active", "true");
     } else {
         localStorage.setItem("mock_time_active", "false");
@@ -661,6 +784,12 @@ document.addEventListener("DOMContentLoaded", () => {
     if (overlaySwitch) {
         overlaySwitch.checked = localStorage.getItem("debug_overlay") === "true";
     }
+
+    // Восстанавливаем данные внедрения
+    if (urlParams.has("inject_period")) document.getElementById("inject-period").value = urlParams.get("inject_period");
+    if (urlParams.has("inject_subject")) document.getElementById("inject-subject").value = urlParams.get("inject_subject");
+    if (urlParams.has("inject_teacher")) document.getElementById("inject-teacher").value = urlParams.get("inject_teacher");
+    if (urlParams.has("inject_room")) document.getElementById("inject-room").value = urlParams.get("inject_room");
 
     // Flags UI init
     if (DebugModule && DebugModule.flags) {
@@ -692,6 +821,32 @@ document.addEventListener("DOMContentLoaded", () => {
 			}
 		});
 	}
+
+    // 7. Внедрение кастомного предмета
+    const btnApplyInjection = document.getElementById("btnApplyInjection");
+    if (btnApplyInjection) {
+        btnApplyInjection.addEventListener("click", () => {
+            const period = document.getElementById("inject-period").value;
+            const subject = document.getElementById("inject-subject").value;
+            const teacher = document.getElementById("inject-teacher").value;
+            const room = document.getElementById("inject-room").value;
+
+            if (!period || !subject) {
+                alert("Номер пары и название предмета обязательны!");
+                return;
+            }
+
+            const url = new URL(window.location.href);
+            url.searchParams.set("inject_period", period);
+            url.searchParams.set("inject_subject", subject);
+            if (teacher) url.searchParams.set("inject_teacher", teacher);
+            else url.searchParams.delete("inject_teacher");
+            if (room) url.searchParams.set("inject_room", room);
+            else url.searchParams.delete("inject_room");
+
+            window.location.href = url.toString();
+        });
+    }
 
 	// Инициализируем системные вспомогательные утилиты
 	applyDevModeState();

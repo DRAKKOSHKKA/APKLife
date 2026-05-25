@@ -122,3 +122,10 @@ def cache_size() -> int:
     """Return count of cache records."""
     entries = read_cache_data().get("entries", {})
     return len(entries) if isinstance(entries, dict) else 0
+
+
+def clear_all_cache() -> None:
+    """Purge all cached schedule records from disk."""
+    if settings.cache_file.exists():
+        settings.cache_file.unlink()
+    logger.info("cache_purged_manually")

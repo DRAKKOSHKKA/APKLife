@@ -4,6 +4,7 @@ Service for managing the call schedule (bell schedule) and breaks.
 
 from datetime import datetime, timezone, timedelta
 from typing import Any
+from services.time_utils import get_now
 
 # Правильное расписание звонков для будних дней
 WEEKDAY_SCHEDULE = [
@@ -71,17 +72,10 @@ def get_calls_context(test_time: str | None = None) -> dict[str, Any]:
     """
     Returns the call schedule with information about active items and countdowns.
     """
-    now_msk = datetime.now(timezone(timedelta(hours=3)))
+    now_msk = get_now()
     is_saturday = now_msk.weekday() == 5
 
-    if test_time:
-        try:
-            h, m = map(int, test_time.split(":"))
-            current_total = h * 60 + m
-        except Exception:
-            current_total = now_msk.hour * 60 + now_msk.minute
-    else:
-        current_total = now_msk.hour * 60 + now_msk.minute
+    current_total = now_msk.hour * 60 + now_msk.minute
 
     weekday_data, weekday_active = _process_schedule(WEEKDAY_SCHEDULE, current_total, now_msk)
     saturday_data, saturday_active = _process_schedule(SATURDAY_SCHEDULE, current_total, now_msk)

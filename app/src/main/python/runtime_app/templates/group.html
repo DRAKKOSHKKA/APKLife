@@ -23,21 +23,21 @@
                     <li id="dev-menu-item" class="d-none"><a class="dropdown-item text-danger fw-bold" href="#" id="openModalDevOptions"><i class="bi bi-cpu-fill me-3"></i>DEV Options</a></li>
                     <li><hr class="dropdown-divider"></li>
                     <li><a class="dropdown-item" href="https://t.me/drakkoshkka" target="_blank"><i class="bi bi-chat-dots me-3"></i>{{ t('feedback') }}</a></li>
-                    <li><a class="dropdown-item" href="https://yoomoney.ru/to/4100118029094054" target="_blank"><i class="bi bi-heart-fill text-danger me-3"></i>{{ t('support') }}</a></li>
+                    <li><a class="dropdown-item" href="https://t.me/drakkoshkka" target="_blank"><i class="bi bi-heart-fill text-danger me-3"></i>{{ t('support') }}</a></li>
                 </ul>
             </div>
         </div>
     </div>
 
-    <div class="unified-nav-container">
+        <div class="unified-nav-container">
         <div class="week-navigation">
             <div class="week-pagination-row">
-                <a href="/group/?group_name={{ group_info.SearchString|urlencode }}{% if prev_week_id is not none %}&week_id={{ prev_week_id }}{% endif %}{% if mock_data %}&mock_data={{ mock_data }}{% endif %}{% if test_time %}&test_time={{ test_time|urlencode }}{% endif %}&lang={{ lang }}"
+                <a href="/group/?group_name={{ group_info.SearchString|urlencode }}{% if prev_week_id is not none %}&week_id={{ prev_week_id }}{% endif %}{% if mock_data %}&mock_data={{ mock_data }}{% endif %}{% if test_time %}&test_time={{ test_time|urlencode }}{% endif %}{% if time_offset %}&time_offset={{ time_offset }}{% endif %}&lang={{ lang }}"
                    class="week-nav-btn {% if not prev_week_id %}disabled{% endif %}">
                     <i class="bi bi-chevron-left"></i>
                 </a>
                 <span class="week-label">{{ t('week') }} {{ week_number_display }}</span>
-                <a href="/group/?group_name={{ group_info.SearchString|urlencode }}{% if next_week_id is not none %}&week_id={{ next_week_id }}{% endif %}{% if mock_data %}&mock_data={{ mock_data }}{% endif %}{% if test_time %}&test_time={{ test_time|urlencode }}{% endif %}&lang={{ lang }}"
+                <a href="/group/?group_name={{ group_info.SearchString|urlencode }}{% if next_week_id is not none %}&week_id={{ next_week_id }}{% endif %}{% if mock_data %}&mock_data={{ mock_data }}{% endif %}{% if test_time %}&test_time={{ test_time|urlencode }}{% endif %}{% if time_offset %}&time_offset={{ time_offset }}{% endif %}&lang={{ lang }}"
                    class="week-nav-btn {% if not next_week_id %}disabled{% endif %}">
                     <i class="bi bi-chevron-right"></i>
                 </a>
@@ -45,7 +45,7 @@
 
             <div class="day-chips-container">
                 {% for day in days_list %}
-                <a href="/group/?group_name={{ group_info.SearchString|urlencode }}{% if week_id is not none %}&week_id={{ week_id }}{% endif %}&day={{ day.split(' ')[0] }}{% if mock_data %}&mock_data={{ mock_data }}{% endif %}{% if test_time %}&test_time={{ test_time|urlencode }}{% endif %}&lang={{ lang }}"
+                <a href="/group/?group_name={{ group_info.SearchString|urlencode }}{% if week_id is not none %}&week_id={{ week_id }}{% endif %}&day={{ day.split(' ')[0] }}{% if mock_data %}&mock_data={{ mock_data }}{% endif %}{% if test_time %}&test_time={{ test_time|urlencode }}{% endif %}{% if time_offset %}&time_offset={{ time_offset }}{% endif %}&lang={{ lang }}"
                    class="day-chip {% if active_day and day.split(' ')[0] == active_day.split(' ')[0] %}active{% endif %}">
                     {{ day.split(" ")[1].split(".")[0] }}
                 </a>
@@ -58,7 +58,7 @@
 
 {% block content %}
 <div class="content-spacer"></div>
-<div id="schedule-content" data-refresh-url="/group/refresh?group_name={{ group_info.SearchString|urlencode }}{% if week_id is not none %}&week_id={{ week_id }}{% endif %}{% if active_day %}&day={{ active_day.split(' ')[0] }}{% endif %}{% if test_time %}&test_time={{ test_time|urlencode }}{% endif %}&lang={{ lang }}">
+<div id="schedule-content" data-refresh-url="/group/refresh?group_name={{ group_info.SearchString|urlencode }}{% if week_id is not none %}&week_id={{ week_id }}{% endif %}{% if active_day %}&day={{ active_day.split(' ')[0] }}{% endif %}{% if test_time %}&test_time={{ test_time|urlencode }}{% endif %}{% if time_offset %}&time_offset={{ time_offset }}{% endif %}&lang={{ lang }}">
 	{% include "partials/schedule_content.html" %}
 </div>
 {% endblock %}

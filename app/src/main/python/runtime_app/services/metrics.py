@@ -40,3 +40,12 @@ def mark_source(source: str) -> None:
 def snapshot() -> dict:
     with _LOCK:
         return dict(_METRICS)
+
+
+def reset_metrics() -> None:
+    with _LOCK:
+        for key in _METRICS:
+            if isinstance(_METRICS[key], int):
+                _METRICS[key] = 0
+            else:
+                _METRICS[key] = None

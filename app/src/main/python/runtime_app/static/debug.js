@@ -11,21 +11,40 @@ const DebugModule = {
     fps: 0,
     frameCount: 0,
     lastFpsUpdate: Date.now(),
+    bordersActive: false,
 
     init() {
         console.log("🐞 DebugModule initialized");
         this.loadFlags();
+        this.applyFlags();
         this.setupOverlay();
         this.setupConsole();
         this.startStatsLoop();
+
+        // Restore custom color if any
+        const savedColor = localStorage.getItem("debug_primary_color");
+        if (savedColor) this.setPrimaryColor(savedColor, false);
+
+        // Restore font scale
+        const savedScale = localStorage.getItem("debug_font_scale");
+        if (savedScale) this.setFontScale(savedScale, false);
     },
 
     loadFlags() {
-        this.flags = JSON.parse(localStorage.getItem("debug_flags") || '{"newUI": false, "experimentalParser": false, "debugAnimations": false}');
+        this.flags = JSON.parse(localStorage.getItem("debug_flags") || '{"newUI": false, "debugAnimations": false}');
     },
 
     saveFlags() {
         localStorage.setItem("debug_flags", JSON.stringify(this.flags));
+        this.applyFlags();
+        this.log("info", "Feature flags updated: " + JSON.stringify(this.flags));
+        if (typeof updateDevStatusIndicator === "function") updateDevStatusIndicator();
+    },
+
+    applyFlags() {
+        Object.keys(this.flags).forEach(flag => {
+            document.body.classList.toggle(`flag-${flag}`, this.flags[flag]);
+        });
     },
 
     log(type, message) {
@@ -82,21 +101,18 @@ const DebugModule = {
 
             if (this.overlayActive && this.overlayElement) {
                 let memInfo = "N/A";
-                if (window.AndroidBridge && window.AndroidBridge.getMemoryInfo) {
-                    memInfo = window.AndroidBridge.getMemoryInfo();
-                }
-
                 const route = window.location.pathname + window.location.search;
                 const netStatus = navigator.onLine ? "Online" : "Offline";
-                const mockTime = localStorage.getItem("mock_time_active") === "true" ? " (MOCK)" : "";
+                const isMock = (window.__SERVER_STATE__ && window.__SERVER_STATE__.timeOffset !== 0);
+                const mockTime = isMock ? " (MOCK)" : "";
+                const nowDisplay = typeof getNow === "function" ? getNow() : new Date();
 
                 this.overlayElement.innerHTML = `
                     FPS: ${this.fps}<br>
-                    MEM: ${memInfo}<br>
                     NET: ${netStatus}<br>
-                    TIME: ${new Date().toLocaleTimeString()}${mockTime}<br>
+                    TIME: ${nowDisplay.toLocaleTimeString()}${mockTime}<br>
                     ROUTE: ${route}<br>
-                    VER: ${window.AndroidBridge ? window.AndroidBridge.getAppVersion() : 'Web'}
+                    D-BORDERS: ${this.bordersActive ? "ON" : "OFF"}
                 `;
             }
             requestAnimationFrame(update);
@@ -125,12 +141,105 @@ const DebugModule = {
                 let color = "#eee";
                 if (l.type === "error") color = "#f55";
                 if (l.type === "warn") color = "#fa0";
-                return `<div style="margin-bottom:4px; border-bottom:1px solid #333; padding-bottom:2px;">
+                return `<div style="margin-bottom:4px; border-bottom:1px solid #333; padding-bottom:2px; font-family: 'Fira Code', monospace; font-size: 11px;">
                     <span style="color:#888;">[${l.time}]</span>
                     <span style="color:${color}; font-weight:bold;">${l.type.toUpperCase()}:</span>
                     ${l.message}
                 </div>`;
             }).join("");
+    },
+
+    // NEW FUNCTIONAL TOOLS
+    simulate500() {
+        this.log("error", "Simulating Critical 500 Error...");
+        const errorContainer = document.getElementById('error-container');
+        const errorMessage = document.getElementById('error-message');
+        if (errorContainer && errorMessage) {
+            errorContainer.classList.remove('d-none');
+            errorMessage.textContent = 'SIMULATED CRITICAL ERROR 500: The server failed to respond to your debug request. This is a test of the emergency alert system.';
+            window.scrollTo({top: 0, behavior: 'smooth'});
+        } else {
+            alert("Error container not found in DOM");
+        }
+    },
+
+    triggerPwaUpdate() {
+        this.log("warn", "Triggering Mock PWA Update Modal...");
+        const modal = document.getElementById("modalUpdate");
+        if (modal) {
+            modal.style.display = "block";
+            document.body.dataset.isModalOpen = "true";
+        } else {
+            alert("Update modal not found");
+        }
+    },
+
+    toggleBorders() {
+        this.bordersActive = !this.bordersActive;
+        const styleId = "debug-borders-style";
+        let styleTag = document.getElementById(styleId);
+
+        if (this.bordersActive) {
+            if (!styleTag) {
+                styleTag = document.createElement("style");
+                styleTag.id = styleId;
+                styleTag.innerHTML = "* { outline: 1px solid rgba(255,0,0,0.3) !important; }";
+                document.head.appendChild(styleTag);
+            }
+            this.log("info", "Layout borders activated");
+        } else {
+            if (styleTag) styleTag.remove();
+            this.log("info", "Layout borders deactivated");
+        }
+    },
+
+    setPrimaryColor(color, save = true) {
+        document.documentElement.style.setProperty('--md3-primary', color);
+        // Calculate container color (lighter)
+        document.documentElement.style.setProperty('--md3-primary-container', color + "33");
+        if (save) {
+            localStorage.setItem("debug_primary_color", color);
+            this.log("info", "Primary color changed to: " + color);
+        }
+        const picker = document.getElementById("primary-color-picker");
+        if (picker) picker.value = color;
+    },
+
+    setFontScale(scale, save = true) {
+        document.documentElement.style.fontSize = scale + "%";
+        const valDisp = document.getElementById("font-scale-val");
+        if (valDisp) valDisp.textContent = scale + "%";
+        if (save) {
+            localStorage.setItem("debug_font_scale", scale);
+        }
+        const range = document.querySelector('input[oninput*="setFontScale"]');
+        if (range) range.value = scale;
+    },
+
+    async inspectCache() {
+        this.log("info", "Fetching raw cache data...");
+        try {
+            const response = await fetch("/group/cache_raw");
+            const data = await response.json();
+            const jsonStr = JSON.stringify(data, null, 2);
+
+            this.showConsole();
+            const container = document.getElementById("debug-logs-container");
+            container.innerHTML = `<h6>RAW CACHE DATA</h6><pre style="color:#0f0; font-size:10px;">${jsonStr}</pre>`;
+        } catch (e) {
+            this.log("error", "Failed to fetch cache: " + e.message);
+        }
+    },
+
+    freezeUI() {
+        this.log("warn", "Freezing UI for 3 seconds (Blocking main thread)...");
+        setTimeout(() => {
+            const start = Date.now();
+            while (Date.now() - start < 3000) {
+                // Busy wait
+            }
+            this.log("info", "UI Unfrozen");
+        }, 100);
     },
 
     // STRESS TESTS
@@ -140,29 +249,27 @@ const DebugModule = {
         if (!content) return;
 
         const originalHTML = content.innerHTML;
-        let stressHTML = '<div class="alert alert-danger">STRESS TEST MODE: 500 ITEMS</div>';
+        let stressHTML = '<div class="alert alert-danger shadow-lg border-3 border-danger expressive-entrance"><h4>STRESS TEST ACTIVE</h4><p>Rendering 500 complex items to test DOM performance and memory pressure.</p></div>';
         for(let i=0; i<500; i++) {
             stressHTML += `
-                <div class="lesson mb-2" style="animation: none;">
-                    <div class="time">TEST ITEM #${i}</div>
-                    <div class="subject">Stress Test Performance Check - Rendering large list of elements</div>
+                <div class="card mb-3 md3-card shadow-sm" style="animation: none;">
+                    <div class="card-header d-flex justify-content-between">
+                        <span class="fw-bold text-primary">STRESS ITEM #${i}</span>
+                        <span class="badge bg-secondary">LOAD TEST</span>
+                    </div>
+                    <div class="card-body">
+                        <div class="lesson mb-2" style="animation: none;">
+                            <div class="time">08:00 - 20:00</div>
+                            <div class="subject">Stress Test Performance Check - DOM Node #${i}</div>
+                            <div class="teacher"><i class="bi bi-cpu"></i> System Stressor</div>
+                        </div>
+                    </div>
                 </div>
             `;
         }
-        stressHTML += '<button class="btn btn-primary w-100 mt-3" onclick="location.reload()">Stop Test & Reload</button>';
+        stressHTML += '<div class="d-grid gap-2 sticky-bottom bg-white p-3 border-top"><button class="btn btn-danger btn-lg shadow" onclick="location.reload()">STOP TEST & RELOAD</button></div>';
         content.innerHTML = stressHTML;
-    },
-
-    testMemory() {
-        this.log("warn", "Starting Memory Test: Allocating memory...");
-        let leak = [];
-        const interval = setInterval(() => {
-            for(let i=0; i<10000; i++) leak.push({text: "Memory leak test data bit " + i, date: new Date()});
-            if (leak.length > 500000) {
-                clearInterval(interval);
-                this.log("error", "Memory Test stopped at 500k objects to prevent crash");
-            }
-        }, 100);
+        window.scrollTo(0, 0);
     }
 };
 

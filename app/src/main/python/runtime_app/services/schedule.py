@@ -30,6 +30,7 @@ from services.utils_schedule import (
     internet_available,
 )
 from services.mock_service import get_mock_schedule
+from services.time_utils import get_now
 
 
 def build_base_context() -> dict[str, Any]:
@@ -89,16 +90,28 @@ def detect_active_day(schedule: dict[str, Any], day_param: str | None) -> str | 
                 return day
 
     # Шаг 2: Вычисляем текущий день недели на сервере
-    weekday = datetime.datetime.now().weekday()
+    now_msk = get_now()
+    weekday = now_msk.weekday()
     ru_days = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]
+    ru_days_full = ["Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье"]
     today = ru_days[weekday]
+    today_full = ru_days_full[weekday]
 
     # Шаг 3: Проверяем, есть ли сегодня занятия
     for day in schedule.keys():
-        if day.startswith(today):
+        # Очищаем от лишних пробелов и скрытых символов
+        clean_day = day.strip().replace('\xa0', ' ')
+        if clean_day.startswith(today) or clean_day.startswith(today_full):
             return day
 
-    # Шаг 4: Возвращаем первый день по умолчанию
+    # Шаг 3.1: Если сегодня выходной (Воскресенье) или занятий на сегодня нет,
+    # ищем ближайший следующий день в списке ключей.
+    if weekday == 6: # Воскресенье
+        for day in schedule.keys():
+            if day.startswith("Пн") or day.startswith("Понедельник"):
+                return day
+
+    # Шаг 4: Возвращаем первый день из списка (обычно Понедельник)
     return next(iter(schedule))
 
 
@@ -110,25 +123,20 @@ def mark_current_lessons(schedule: dict[str, Any], active_day: str | None, test_
     if not active_day or not schedule.get(active_day):
         return
 
-    # MSK is UTC+3
-    now_msk = datetime.datetime.now(timezone(timedelta(hours=3)))
+    # MSK is UTC+3 (with Mock support)
+    now_msk = get_now()
 
-    if test_time:
-        try:
-            h, m = map(int, test_time.split(":"))
-            current_time_minutes = h * 60 + m
-        except Exception:
-            current_time_minutes = now_msk.hour * 60 + now_msk.minute
-    else:
-        current_time_minutes = now_msk.hour * 60 + now_msk.minute
+    current_time_minutes = now_msk.hour * 60 + now_msk.minute
 
     # Проверяем, совпадает ли активный день с сегодняшним (по МСК)
     weekday = now_msk.weekday()
     ru_days = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]
+    ru_days_full = ["Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье"]
     today_short = ru_days[weekday]
+    today_full = ru_days_full[weekday]
 
     # Если мы не в режиме тестирования, то подсвечиваем только сегодня
-    if not test_time and not active_day.startswith(today_short):
+    if not test_time and not (active_day.startswith(today_short) or active_day.startswith(today_full)):
         return
 
     is_sat = "Суббота" in active_day or "Сб" in active_day
@@ -195,6 +203,62 @@ def _with_cache_state(context: dict[str, Any], week_id: int, entity_info: dict[s
     return context
 
 
+def _inject_custom_lesson(schedule: dict[str, Any], active_day: str | None, args: dict[str, Any]):
+    """
+    Внедряет кастомный урок в расписание для тестирования UI.
+    Параметры из args: inject_period, inject_subject, inject_teacher, inject_room
+    """
+    try:
+        period_idx = args.get("inject_period", type=int)
+        subject = args.get("inject_subject")
+
+        if not period_idx or not subject or not active_day:
+            return
+
+        teacher = args.get("inject_teacher", "")
+        room = args.get("inject_room", "")
+
+        is_sat = "Суббота" in active_day or "Сб" in active_day
+        current_calls = SATURDAY_SCHEDULE if is_sat else WEEKDAY_SCHEDULE
+        lesson_calls = [c for c in current_calls if c[0] == 'lesson']
+
+        if period_idx > len(lesson_calls):
+            # Если номер пары больше, чем есть в звонках, используем последний доступный слот или дефолт
+            start, end = "00:00", "00:00"
+        else:
+            _, _, start, end = lesson_calls[period_idx - 1]
+
+        custom_lesson = {
+            "time": f"{start}-{end}",
+            "subject": subject,
+            "teacher": teacher,
+            "room": room,
+            "group": "DEV_GROUP",
+            "is_custom": True # Флаг для выделения в UI если нужно
+        }
+
+        # Инициализируем день если он пустой
+        if active_day not in schedule:
+            schedule[active_day] = []
+
+        day_lessons = schedule[active_day]
+
+        # Расширяем список пар до нужного индекса
+        while len(day_lessons) < period_idx:
+            day_lessons.append([{"time": None, "subject": None, "teacher": None, "room": None, "group": None}])
+
+        # Вставляем урок (заменяем или добавляем в список если там уже что-то есть)
+        # Если в слоте пустой урок, заменяем его. Если реальный - добавляем в список (multiple lesson)
+        target_slot = day_lessons[period_idx - 1]
+        if len(target_slot) == 1 and not target_slot[0].get("subject"):
+            day_lessons[period_idx - 1] = [custom_lesson]
+        else:
+            day_lessons[period_idx - 1].append(custom_lesson)
+
+    except Exception as e:
+        mark_error(f"Injection failed: {str(e)}")
+
+
 def load_schedule_context(args):
     """
     Основная функция загрузки контекста расписания (Cache-first стратегия).
@@ -235,6 +299,11 @@ def load_schedule_context(args):
         schedule = {day_name: [mock_schedule["days"][0]["Lessons"]] for day_name in ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб"]}
         active_day = detect_active_day(schedule, day)
         mark_current_lessons(schedule, active_day, args.get("test_time"))
+
+        # Внедрение кастомного урока (Feature: Dev Injection)
+        if args.get("inject_subject"):
+            _inject_custom_lesson(schedule, active_day, args)
+
         if active_day:
             schedule = {active_day: schedule[active_day]}
 
@@ -269,6 +338,10 @@ def load_schedule_context(args):
 
     # Помечаем текущие уроки (Feature: Lesson Highlighting)
     mark_current_lessons(schedule, active_day, args.get("test_time"))
+
+    # Внедрение кастомного урока (Feature: Dev Injection)
+    if args.get("inject_subject"):
+        _inject_custom_lesson(schedule, active_day, args)
 
     if active_day:
         schedule = {active_day: schedule[active_day]}
@@ -339,6 +412,10 @@ def force_refresh_context(args):
 
     # Помечаем текущие уроки (Feature: Lesson Highlighting)
     mark_current_lessons(schedule, active_day, args.get("test_time"))
+
+    # Внедрение кастомного урока (Feature: Dev Injection)
+    if args.get("inject_subject"):
+        _inject_custom_lesson(schedule, active_day, args)
 
     if active_day:
         schedule = {active_day: schedule[active_day]}

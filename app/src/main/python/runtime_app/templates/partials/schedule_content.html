@@ -1,7 +1,7 @@
 {% set is_viewing_today = false %}
 {% if schedule %}
     {% for day in schedule.keys() %}
-        {% if day.startswith(today_short) %}
+        {% if day.startswith(today_short) or day.startswith(today_full) %}
             {% set is_viewing_today = true %}
         {% endif %}
     {% endfor %}
@@ -29,7 +29,7 @@
 
 {% for day, lessons in schedule.items() %}
 {% set is_sat = 'Суббота' in day or 'Сб' in day %}
-{% set is_today = day.startswith(today_short) %}
+{% set is_today = day.startswith(today_short) or day.startswith(today_full) %}
 {% set current_day_calls = call_schedule.saturday_items if is_sat else call_schedule.weekday_items %}
 {# Фильтруем только уроки для сопоставления по индексу #}
 {% set day_lessons_times = current_day_calls | selectattr('type', 'equalto', 'lesson') | list %}
@@ -37,9 +37,11 @@
 <div class="card mb-3 shadow-sm md3-card">
 	<div class="card-header bg-light d-flex align-items-center justify-content-between">
 		<h5 class="card-title mb-0">{{ day }}</h5>
-        {% if call_schedule.active_item and is_today %}
-        <div id="countdown-timer" class="md3-timer-badge" data-end="{{ call_schedule.active_item.end_iso }}">
-            <i class="bi bi-stopwatch"></i>
+        {% if call_schedule.active_item and is_today and (call_schedule.active_item.type == 'lesson' or call_schedule.active_item.type == 'break') %}
+        <div id="countdown-timer" class="md3-timer-badge {% if call_schedule.active_item.type == 'break' %}break-timer{% endif %}" data-end="{{ call_schedule.active_item.end_iso }}">
+            <i class="bi {% if call_schedule.active_item.type == 'break' %}bi-cup-hot{% else %}bi-stopwatch{% endif %}"></i>
+            {% set raw_label = call_schedule.active_item.label %}
+            {% set label_text = (raw_label|string) if raw_label else '' %}
             <span id="timer-display">--:--</span>
         </div>
         {% endif %}
