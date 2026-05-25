@@ -24,6 +24,7 @@ from services.i18n import tr
 from services.logger import setup_logger
 from services.metrics import inc, mark_source, set_value
 from services.sources.html_source import InstituteHtmlScheduleSource
+from services.time_utils import get_now
 from services.types import CacheMeta
 from services.validators import normalize_search_string, validate_entity_info
 
@@ -47,9 +48,12 @@ def get_current_day_name() -> str:
 
 
 def get_current_week() -> int:
-    """Return current week id according to source platform formula."""
-    today = datetime.now()
-    epoch = datetime(1970, 1, 1)
+    """Return current week id according to source platform formula.
+    Uses get_now() to support time mocking/offsets.
+    Epoch is shifted to 1969-12-29 (Monday) to ensure weeks change on Mondays.
+    """
+    today = get_now().replace(tzinfo=None)
+    epoch = datetime(1969, 12, 29)
     return ((today - epoch).days // 7) + 11659
 
 

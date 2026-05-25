@@ -5,4 +5,14 @@
     <string name="error_title">Ошибка запуска</string>
     <string name="error_server_failed">Не удалось запустить локальный сервер.\nПопробуйте перезапустить приложение.</string>
     <string name="retry">Повторить</string>
+    <string name="admin_panel">Панель администратора</string>
+    <string name="admin_menu">Меню администратора</string>
+    <string name="global_schedule">Глобальное расписание звонков</string>
+    <string name="save">Сохранить</string>
+    <string name="cancel">Отмена</string>
+    <string name="date">Дата</string>
+    <string name="schedule_content">Содержимое расписания</string>
+    <string name="admin_mode_enabled">Режим администратора включен</string>
+    <string name="admin_mode_disabled">Режим администратора выключен</string>
+    <string name="global_schedule_desc">Изменение времени звонков для всех пользователей на выбранный день</string>
 </resources>

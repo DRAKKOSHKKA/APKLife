@@ -22,6 +22,7 @@ import android.webkit.WebViewClient
 import android.widget.LinearLayout
 import android.widget.RelativeLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -33,6 +34,15 @@ import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.floatingactionbutton.FloatingActionButton
+import com.google.android.material.textfield.TextInputEditText
+import com.google.android.material.bottomsheet.BottomSheetDialog
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.core.content.ContextCompat
+import android.provider.Settings
+import android.widget.EditText
 import java.net.InetSocketAddress
 import java.net.Socket
 import com.google.android.material.color.DynamicColors
@@ -40,20 +50,6 @@ import com.google.android.material.color.MaterialColors
 
 /**
  * MainActivity — единственная Activity приложения APKLife для Android.
- *
- * Архитектура приложения:
- * 1. При запуске: показываем splash-overlay с прогресс-индикатором
- * 2. В фоновом потоке: инициализируем Chaquopy (встроенный Python) и запускаем Flask-сервер
- * 3. Ждём пока Flask привяжется к порту 5000 на localhost
- * 4. WebView загружает http://127.0.0.1:5000 — полноценное расписание
- * 5. Пользователь взаимодействует с расписанием через WebView
- *
- * Особенности:
- * - Pull-to-refresh (SwipeRefreshLayout) для перезагрузки страницы
- * - Кнопка "Назад" навигирует по истории WebView вместо закрытия приложения
- * - Splash-экран с анимацией исчезновения
- * - Экран ошибки с кнопкой "Повторить"
- * - Полная поддержка JavaScript, DOM Storage, cookie
  */
 class MainActivity : AppCompatActivity() {
 
@@ -68,6 +64,9 @@ class MainActivity : AppCompatActivity() {
         /** Сколько раз пытаемся подключиться к серверу (раз × задержка = макс. ожидание) */
         private const val SERVER_POLL_RETRIES = 120
         private const val SERVER_POLL_DELAY_MS = 500L
+
+        /** Глобальный ID для GitHub Gist (общий для всех пользователей) */
+        private const val GLOBAL_GIST_ID = "d07ca4a39cba88d8633a3c1c5350519a"
     }
 
     // UI-элементы
@@ -89,19 +88,21 @@ class MainActivity : AppCompatActivity() {
     // Флаг: сервер успешно стартовал и WebView загрузил страницу
     private var serverReady = false
 
+    // Счётчик кликов для активации режима админа
+    private var adminClickCount = 0
+    private var lastAdminClickTime = 0L
+
     // -------------------------------------------------------------------------
     // Lifecycle
     // -------------------------------------------------------------------------
 
     override fun onCreate(savedInstanceState: Bundle?) {
         DynamicColors.applyToActivityIfAvailable(this)
-
         super.onCreate(savedInstanceState)
-
         setContentView(R.layout.activity_main)
 
-        val swipeRefresh = findViewById<SwipeRefreshLayout>(R.id.swipeRefresh)
-        swipeRefresh.isEnabled = false
+        val swipeRefreshLayout = findViewById<SwipeRefreshLayout>(R.id.swipeRefresh)
+        swipeRefreshLayout.isEnabled = false
 
         WindowCompat.setDecorFitsSystemWindows(window, true)
 
@@ -148,11 +149,375 @@ class MainActivity : AppCompatActivity() {
             scaleYAnim.start()
         }
 
-        // Восстанавливаем сохраненный язык при запуске
-        val savedLang = prefs.getString("lang", "ru") ?: "ru"
-
         // Запускаем Flask-сервер в фоне
         startFlaskServer()
+    }
+
+    private fun showAdminMenu() {
+        val options = arrayOf(
+            getString(R.string.global_schedule),
+            "Генератор кода доступа",
+            "Настройка GitHub Gist"
+        )
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.admin_menu)
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> showGlobalScheduleDialog()
+                    1 -> showTokenGeneratorDialog()
+                    2 -> showGistSettingsDialog()
+                }
+            }
+            .show()
+    }
+
+    private fun showGistSettingsDialog() {
+        val view = layoutInflater.inflate(R.layout.dialog_gist_settings, null)
+        val editGistId = view.findViewById<TextInputEditText>(R.id.editGistId)
+        val editToken = view.findViewById<TextInputEditText>(R.id.editToken)
+
+        editGistId?.setText(prefs.getString("gist_id", ""))
+        editToken?.setText(prefs.getString("gist_token", ""))
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Настройка Gist")
+            .setView(view)
+            .setPositiveButton("Сохранить") { _, _ ->
+                val gistId = editGistId?.text.toString()
+                val token = editToken?.text.toString()
+                prefs.edit()
+                    .putString("gist_id", gistId)
+                    .putString("gist_token", token)
+                    .apply()
+                
+                // Обновляем в Python
+                try {
+                    val py = Python.getInstance()
+                    val pyOs = py.getModule("os")
+                    val environ = pyOs["environ"]
+                    environ?.callAttr("__setitem__", "GITHUB_GIST_ID", gistId)
+                    environ?.callAttr("__setitem__", "GITHUB_TOKEN", token)
+                } catch (e: Exception) {
+                    Log.e(TAG, "Failed to update Python environment", e)
+                }
+                
+                Toast.makeText(this, "Настройки сохранены", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    private fun showTokenGeneratorDialog() {
+        val py = Python.getInstance()
+        val module = py.getModule("services.auth_service")
+        val token = module.callAttr("generate_admin_token").toString()
+
+        val editText = EditText(this)
+        editText.setText(token)
+        editText.isFocusable = false
+        editText.setPadding(64, 32, 64, 32)
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Текущий код доступа")
+            .setMessage("Этот код действителен до конца текущего часа:")
+            .setView(editText)
+            .setPositiveButton("Копировать") { _, _ ->
+                val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                val clip = android.content.ClipData.newPlainText("Admin Token", token)
+                clipboard.setPrimaryClip(clip)
+                Toast.makeText(this, "Код скопирован", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Закрыть", null)
+            .show()
+    }
+
+    private fun authenticateAdmin() {
+        val biometricManager = BiometricManager.from(this)
+        when (biometricManager.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL)) {
+            BiometricManager.BIOMETRIC_SUCCESS -> {
+                showBiometricPrompt()
+            }
+            else -> {
+                // Если биометрия не настроена, просто разрешаем (или можно требовать пароль)
+                enableAdminMode()
+            }
+        }
+    }
+
+    private fun showBiometricPrompt() {
+        val executor = ContextCompat.getMainExecutor(this)
+        val biometricPrompt = BiometricPrompt(this, executor,
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    super.onAuthenticationSucceeded(result)
+                    enableAdminMode()
+                }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    super.onAuthenticationError(errorCode, errString)
+                    Toast.makeText(this@MainActivity, "Ошибка аутентификации: $errString", Toast.LENGTH_SHORT).show()
+                }
+            })
+
+        val promptInfo = BiometricPrompt.PromptInfo.Builder()
+            .setTitle("Подтверждение администратора")
+            .setSubtitle("Используйте биометрию для входа в панель управления")
+            .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+            .build()
+
+        biometricPrompt.authenticate(promptInfo)
+    }
+
+    private fun enableAdminMode() {
+        prefs.edit().putBoolean("is_admin", true).apply()
+        Toast.makeText(this, getString(R.string.admin_mode_enabled), Toast.LENGTH_SHORT).show()
+        // Уведомляем WebView, чтобы он обновил кнопку
+        webView.evaluateJavascript("if(window.applyDevModeState) { localStorage.setItem('devMode', 'true'); applyDevModeState(); }", null)
+    }
+
+    private fun showGlobalScheduleDialog() {
+        val dialog = BottomSheetDialog(this)
+        val view = layoutInflater.inflate(R.layout.dialog_admin_schedule, null)
+        dialog.setContentView(view)
+
+        val editDate = view.findViewById<TextInputEditText>(R.id.editDate)
+        val btnSave = view.findViewById<MaterialButton>(R.id.btnSave)
+        val btnClose = view.findViewById<MaterialButton>(R.id.btnClose)
+        val container = view.findViewById<LinearLayout>(R.id.containerScheduleRows)
+        val containerNewPairs = view.findViewById<android.widget.GridLayout>(R.id.containerNewPairs)
+
+        val sdf = java.text.SimpleDateFormat("dd.MM.yyyy", java.util.Locale.getDefault())
+        editDate?.setText(sdf.format(java.util.Date()))
+
+        val defaultTimes = listOf(
+            "08:00" to "09:20",
+            "09:30" to "10:50",
+            "11:20" to "12:40",
+            "12:50" to "14:10",
+            "14:25" to "15:45",
+            "15:50" to "17:10",
+            "17:20" to "18:40",
+            "18:50" to "20:10"
+        )
+
+        fun parseTimeString(timeStr: String): Pair<Int, Int>? {
+            return try {
+                val parts = timeStr.split(":")
+                if (parts.size != 2) return null
+                Pair(parts[0].trim().toInt(), parts[1].trim().toInt())
+            } catch (e: Exception) {
+                null
+            }
+        }
+
+        fun calculateMinutes(time: Pair<Int, Int>): Int = time.first * 60 + time.second
+
+        fun updateBreakInfo(rowView: View, nextRowView: View?) {
+            val endEdit = rowView.findViewById<TextInputEditText>(R.id.editEndTime)
+            val breakText = rowView.findViewById<TextView>(R.id.textBreakInfo)
+            
+            val currentEndStr = endEdit.text.toString()
+            if (nextRowView != null) {
+                val nextStartEdit = nextRowView.findViewById<TextInputEditText>(R.id.editStartTime)
+                val nextStartStr = nextStartEdit.text.toString()
+                
+                val currentEnd = parseTimeString(currentEndStr)
+                val nextStart = parseTimeString(nextStartStr)
+                
+                if (currentEnd != null && nextStart != null) {
+                    val diff = calculateMinutes(nextStart) - calculateMinutes(currentEnd)
+                    breakText.text = "Пер: ${diff}м"
+                    breakText.visibility = View.VISIBLE
+                    return
+                }
+            }
+            breakText.visibility = View.GONE
+        }
+
+        // Setup New Entry Form
+        val newPairViews = mutableListOf<View>()
+        defaultTimes.forEachIndexed { index, pair ->
+            val pairRow = layoutInflater.inflate(R.layout.item_pair_edit_row, containerNewPairs, false)
+            pairRow.findViewById<TextView>(R.id.textPairLabel).text = "Пара ${index + 1}"
+            pairRow.findViewById<TextInputEditText>(R.id.editStartTime).setText(pair.first)
+            pairRow.findViewById<TextInputEditText>(R.id.editEndTime).setText(pair.second)
+            containerNewPairs?.addView(pairRow)
+            newPairViews.add(pairRow)
+        }
+
+        newPairViews.forEachIndexed { index, v ->
+            val nextV = if (index < newPairViews.size - 1) newPairViews[index + 1] else null
+            updateBreakInfo(v, nextV)
+            val watcher = object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                override fun afterTextChanged(s: android.text.Editable?) {
+                    updateBreakInfo(v, nextV)
+                    if (index > 0) updateBreakInfo(newPairViews[index-1], v)
+                }
+            }
+            v.findViewById<TextInputEditText>(R.id.editStartTime).addTextChangedListener(watcher)
+            v.findViewById<TextInputEditText>(R.id.editEndTime).addTextChangedListener(watcher)
+        }
+
+        fun sendUpdate(date: String, content: String, isDelete: Boolean = false, onComplete: (Boolean) -> Unit) {
+            Thread {
+                try {
+                    val url = java.net.URL("$SERVER_URL/admin/schedule")
+                    val conn = url.openConnection() as java.net.HttpURLConnection
+                    conn.requestMethod = "POST"
+                    conn.setRequestProperty("Content-Type", "application/json")
+                    conn.doOutput = true
+
+                    val json = org.json.JSONObject()
+                    json.put("date", date)
+                    if (isDelete) {
+                        json.put("delete", true)
+                    } else {
+                        json.put("content", content)
+                    }
+
+                    conn.outputStream.write(json.toString().toByteArray())
+                    val success = conn.responseCode == 200
+                    mainHandler.post { onComplete(success) }
+                } catch (e: Exception) {
+                    mainHandler.post { onComplete(false) }
+                }
+            }.start()
+        }
+
+        fun loadAllSchedules() {
+            container?.removeAllViews()
+            Thread {
+                try {
+                    val url = java.net.URL("$SERVER_URL/admin/schedule")
+                    val response = url.readText()
+                    val json = org.json.JSONObject(response)
+                    val keys = json.keys()
+                    val sortedKeys = mutableListOf<String>()
+                    while(keys.hasNext()) sortedKeys.add(keys.next())
+                    sortedKeys.sortDescending()
+
+                    mainHandler.post {
+                        sortedKeys.forEach { date ->
+                            val content = json.getString(date)
+                            val cardView = layoutInflater.inflate(R.layout.item_schedule_row, container, false)
+                            cardView.findViewById<TextView>(R.id.textDate).text = date
+                            val pairContainer = cardView.findViewById<android.widget.GridLayout>(R.id.containerPairs)
+                            
+                            val pairs = content.split("\n").filter { it.isNotBlank() }
+                            val pairViews = mutableListOf<View>()
+
+                            pairs.forEachIndexed { index, pairTime ->
+                                val pairRow = layoutInflater.inflate(R.layout.item_pair_edit_row, pairContainer, false)
+                                pairRow.findViewById<TextView>(R.id.textPairLabel).text = "Пара ${index + 1}"
+                                
+                                val editStart = pairRow.findViewById<TextInputEditText>(R.id.editStartTime)
+                                val editEnd = pairRow.findViewById<TextInputEditText>(R.id.editEndTime)
+                                
+                                val times = pairTime.split("-")
+                                if (times.size == 2) {
+                                    editStart.setText(times[0].trim())
+                                    editEnd.setText(times[1].trim())
+                                } else {
+                                    editStart.setText(pairTime.trim())
+                                }
+
+                                pairContainer.addView(pairRow)
+                                pairViews.add(pairRow)
+                            }
+
+                            // Update breaks and add listeners
+                            pairViews.forEachIndexed { index, view ->
+                                val nextView = if (index < pairViews.size - 1) pairViews[index + 1] else null
+                                updateBreakInfo(view, nextView)
+                                
+                                val editStart = view.findViewById<TextInputEditText>(R.id.editStartTime)
+                                val editEnd = view.findViewById<TextInputEditText>(R.id.editEndTime)
+                                
+                                val watcher = object : android.text.TextWatcher {
+                                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                                    override fun afterTextChanged(s: android.text.Editable?) {
+                                        updateBreakInfo(view, nextView)
+                                        if (index > 0) updateBreakInfo(pairViews[index-1], view)
+                                    }
+                                }
+                                editStart.addTextChangedListener(watcher)
+                                editEnd.addTextChangedListener(watcher)
+                            }
+
+                            cardView.findViewById<MaterialButton>(R.id.btnUpdateRow).setOnClickListener { btn ->
+                                val newContent = pairViews.joinToString("\n") { v ->
+                                    val s = v.findViewById<TextInputEditText>(R.id.editStartTime).text.toString()
+                                    val e = v.findViewById<TextInputEditText>(R.id.editEndTime).text.toString()
+                                    "$s - $e"
+                                }
+                                btn.isEnabled = false
+                                sendUpdate(date, newContent) { success ->
+                                    btn.isEnabled = true
+                                    Toast.makeText(this, if(success) "Обновлено: $date" else "Ошибка", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+
+                            cardView.findViewById<MaterialButton>(R.id.btnDeleteRow).setOnClickListener { btn ->
+                                MaterialAlertDialogBuilder(this)
+                                    .setTitle("Удалить расписание?")
+                                    .setMessage("Вы действительно хотите удалить кастомное расписание звонков для даты $date?")
+                                    .setPositiveButton("Удалить") { _, _ ->
+                                        btn.isEnabled = false
+                                        sendUpdate(date, "", isDelete = true) { success ->
+                                            if (success) {
+                                                Toast.makeText(this, "Удалено", Toast.LENGTH_SHORT).show()
+                                                loadAllSchedules()
+                                            } else {
+                                                btn.isEnabled = true
+                                                Toast.makeText(this, "Ошибка удаления", Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
+                                    }
+                                    .setNegativeButton("Отмена", null)
+                                    .show()
+                            }
+                            container?.addView(cardView)
+                        }
+                    }
+                } catch (e: Exception) {
+                    Log.e(TAG, "Failed to load schedules", e)
+                }
+            }.start()
+        }
+
+        loadAllSchedules()
+
+        btnClose?.setOnClickListener { dialog.dismiss() }
+
+        btnSave?.setOnClickListener {
+            val date = editDate?.text.toString()
+            val schedule = newPairViews.joinToString("\n") { v ->
+                val s = v.findViewById<TextInputEditText>(R.id.editStartTime).text.toString()
+                val e = v.findViewById<TextInputEditText>(R.id.editEndTime).text.toString()
+                "$s - $e"
+            }
+            
+            if (date.isEmpty()) {
+                Toast.makeText(this, "Введите дату", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+
+            btnSave.isEnabled = false
+            sendUpdate(date, schedule) { success ->
+                btnSave.isEnabled = true
+                if (success) {
+                    Toast.makeText(this, "Добавлено", Toast.LENGTH_SHORT).show()
+                    loadAllSchedules()
+                } else {
+                    Toast.makeText(this, "Ошибка сохранения", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+
+        dialog.show()
     }
 
     private fun getThemeJson(): String {
@@ -204,11 +569,6 @@ class MainActivity : AppCompatActivity() {
         webView.evaluateJavascript(js, null)
     }
 
-    /**
-     * Обработка кнопки "Назад":
-     * - Если WebView может вернуться назад по истории — навигируем назад
-     * - Иначе — стандартное поведение (выход из приложения)
-     */
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
         if (webView.canGoBack()) {
@@ -217,10 +577,6 @@ class MainActivity : AppCompatActivity() {
             super.onBackPressed()
         }
     }
-
-    // -------------------------------------------------------------------------
-    // Инициализация UI-компонентов
-    // -------------------------------------------------------------------------
 
     private fun bindViews() {
         webView = findViewById(R.id.webView)
@@ -233,20 +589,8 @@ class MainActivity : AppCompatActivity() {
         pulseView = findViewById(R.id.pulseView)
     }
 
-    /**
-     * Настройка WebView для полноценной работы веб-приложения.
-     *
-     * Включаем:
-     * - JavaScript (обязательно для Flask-шаблонов)
-     * - DOM Storage (для localStorage — кэш настроек и DEV-панели)
-     * - Database Storage (для оффлайн-функционала)
-     * - Zoom-контроль (пользователь может увеличить масштаб)
-     * - Кастомный User-Agent с пометкой "APKLife-Android"
-     */
     @SuppressLint("SetJavaScriptEnabled")
     private fun configureWebView() {
-        swipeRefresh.isEnabled = false
-        
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -260,12 +604,9 @@ class MainActivity : AppCompatActivity() {
             userAgentString = "$userAgentString APKLife-Android/1.0"
         }
         
-        // Добавляем интерфейс для получения темы из JS
         val webInterface = object {
             @JavascriptInterface
-            fun getTheme(): String {
-                return getThemeJson()
-            }
+            fun getTheme(): String = getThemeJson()
 
             @JavascriptInterface
             fun getMemoryInfo(): String {
@@ -277,72 +618,60 @@ class MainActivity : AppCompatActivity() {
             }
 
             @JavascriptInterface
-            fun getAppVersion(): String {
-                return BuildConfig.VERSION_NAME
+            fun getAppVersion(): String = BuildConfig.VERSION_NAME
+
+            @JavascriptInterface
+            fun getAdminToken(): String {
+                val py = Python.getInstance()
+                val module = py.getModule("services.auth_service")
+                return module.callAttr("generate_admin_token").toString()
+            }
+
+            @JavascriptInterface
+            fun requestAdminAccess() {
+                mainHandler.post {
+                    this@MainActivity.authenticateAdmin()
+                }
+            }
+
+            @JavascriptInterface
+            fun showAdminMenu() {
+                mainHandler.post {
+                    this@MainActivity.showAdminMenu()
+                }
             }
         }
         
         webView.addJavascriptInterface(webInterface, "AndroidTheme")
         webView.addJavascriptInterface(webInterface, "AndroidBridge")
-
         webView.overScrollMode = View.OVER_SCROLL_NEVER
 
-        // WebViewClient — перехватываем навигацию, чтобы все ссылки открывались внутри приложения
         webView.webViewClient = object : WebViewClient() {
-
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
-                // Пока загружается страница, показываем индикатор refresh
-                if (serverReady) {
-                    swipeRefresh.isRefreshing = true
-                }
+                if (serverReady) swipeRefresh.isRefreshing = true
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 swipeRefresh.isRefreshing = false
-                
-                // При каждой загрузке страницы отправляем тему
                 sendThemeToWeb()
-
-                // Если это первая успешная загрузка — прячем splash
                 if (!serverReady) {
                     serverReady = true
                     hideSplashWithAnimation()
                 }
             }
 
-            override fun onReceivedError(
-                view: WebView?,
-                request: WebResourceRequest?,
-                error: WebResourceError?
-            ) {
+            override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
                 super.onReceivedError(view, request, error)
-                // Ошибка на основной странице (не подресурсе)
-                if (request?.isForMainFrame == true) {
-                    Log.e(TAG, "WebView error: ${error?.description}")
-                }
+                if (request?.isForMainFrame == true) Log.e(TAG, "WebView error: ${error?.description}")
             }
 
-            /**
-             * Все URL с нашего localhost открываем в WebView.
-             * Внешние ссылки открываем во внешнем браузере.
-             */
-            override fun shouldOverrideUrlLoading(
-                view: WebView?,
-                request: WebResourceRequest?
-            ): Boolean {
+            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val url = request?.url?.toString() ?: return false
-                
-                // Если ссылка ведет на наш локальный сервер — открываем в WebView
-                if (url.startsWith(SERVER_URL)) {
-                    return false
-                }
-                
-                // Иначе — открываем во внешнем браузере
+                if (url.startsWith(SERVER_URL)) return false
                 try {
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-                    startActivity(intent)
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                 } catch (e: Exception) {
                     Log.e(TAG, "Failed to open external URL: $url", e)
                 }
@@ -350,7 +679,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // WebChromeClient — для отладки (console.log из JS попадает в Logcat)
         webView.webChromeClient = object : WebChromeClient() {
             override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
                 consoleMessage?.let {
@@ -361,84 +689,45 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * Настройка SwipeRefreshLayout в стиле Material Design 3.
-     * Цвет индикатора = primary, фон = surface.
-     */
     private fun configureSwipeRefresh() {
         swipeRefresh.setColorSchemeResources(R.color.md3_primary)
         swipeRefresh.setProgressBackgroundColorSchemeResource(R.color.md3_surface_container)
         swipeRefresh.setOnRefreshListener {
-            if (serverReady) {
-                webView.reload()
-            } else {
-                swipeRefresh.isRefreshing = false
-            }
+            if (serverReady) webView.reload() else swipeRefresh.isRefreshing = false
         }
     }
 
-    // -------------------------------------------------------------------------
-    // Запуск Flask-сервера через Chaquopy
-    // -------------------------------------------------------------------------
-
-    /**
-     * Запускает Flask-сервер в фоновом потоке:
-     * 1. Инициализирует Python-интерпретатор Chaquopy
-     * 2. Вызывает android_entry.start_server() — запускает Flask
-     * 3. Ждёт привязки Flask к порту (polling TCP-сокетом)
-     * 4. При успехе — загружает WebView; при неудаче — показывает ошибку
-     */
     private fun startFlaskServer() {
         Thread {
             try {
-                // Шаг 1: Инициализация Python
                 updateLoadingText("Инициализация Python…")
-                if (!Python.isStarted()) {
-                    Python.start(AndroidPlatform(this))
-                }
-                Log.i(TAG, "Python runtime initialized")
-
-                // Шаг 2: Запуск Flask-сервера
-                updateLoadingText("Запуск Flask-сервера…")
+                if (!Python.isStarted()) Python.start(AndroidPlatform(this))
                 val py = Python.getInstance()
                 val module = py.getModule("android_entry")
-                module.callAttr("start_server", BuildConfig.VERSION_NAME)
-                Log.i(TAG, "Flask server start_server() called with version ${BuildConfig.VERSION_NAME}")
+                
+                // Получаем уникальный ID устройства для безопасности
+                val androidId = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID)
+                
+                // Используем сохраненный Gist ID или глобальный по умолчанию
+                val gistId = prefs.getString("gist_id", "")
+                val finalGistId = if (gistId.isNullOrEmpty()) GLOBAL_GIST_ID else gistId
+                
+                val gistToken = prefs.getString("gist_token", "") ?: ""
+                
+                module.callAttr("start_server", BuildConfig.VERSION_NAME, androidId, finalGistId, gistToken)
 
-                // Шаг 3: Ожидание готовности сервера
                 updateLoadingText("Ожидание сервера…")
-                val serverUp = waitForServer(
-                    SERVER_HOST, SERVER_PORT,
-                    SERVER_POLL_RETRIES, SERVER_POLL_DELAY_MS
-                )
-
-                if (serverUp) {
-                    Log.i(TAG, "Flask server is ready on $SERVER_URL")
-                    // Шаг 4: Загрузка WebView
-                    mainHandler.post {
-                        webView.loadUrl(SERVER_URL)
-                    }
+                if (waitForServer(SERVER_HOST, SERVER_PORT, SERVER_POLL_RETRIES, SERVER_POLL_DELAY_MS)) {
+                    mainHandler.post { webView.loadUrl(SERVER_URL) }
                 } else {
-                    Log.e(TAG, "Flask server failed to start within timeout")
-                    mainHandler.post {
-                        showError("Сервер не запустился за 60 секунд.\nПроверьте логи Chaquopy.")
-                    }
+                    mainHandler.post { showError("Сервер не запустился за 60 секунд.") }
                 }
             } catch (e: Exception) {
-                Log.e(TAG, "Failed to start Flask server", e)
-                mainHandler.post {
-                    showError("Ошибка: ${e.localizedMessage ?: e.toString()}")
-                }
+                mainHandler.post { showError("Ошибка: ${e.localizedMessage ?: e.toString()}") }
             }
         }.start()
     }
 
-    /**
-     * Пробует подключиться к TCP-порту Flask-сервера.
-     * Повторяет [retries] раз с задержкой [delayMs] между попытками.
-     *
-     * @return true если сервер ответил, false если время вышло
-     */
     private fun waitForServer(host: String, port: Int, retries: Int, delayMs: Long): Boolean {
         repeat(retries) { attempt ->
             try {
@@ -447,18 +736,11 @@ class MainActivity : AppCompatActivity() {
                     return true
                 }
             } catch (_: Exception) {
-                if (attempt % 10 == 0) {
-                    Log.d(TAG, "Waiting for Flask... attempt ${attempt + 1}/$retries")
-                }
                 Thread.sleep(delayMs)
             }
         }
         return false
     }
-
-    // -------------------------------------------------------------------------
-    // UI: управление overlay-экранами
-    // -------------------------------------------------------------------------
 
     private fun showSplash() {
         splashOverlay.visibility = View.VISIBLE
@@ -467,7 +749,6 @@ class MainActivity : AppCompatActivity() {
         startPulseAnimation()
     }
 
-    /** Показать экран ошибки с сообщением */
     private fun showError(message: String) {
         splashOverlay.visibility = View.GONE
         errorOverlay.visibility = View.VISIBLE
@@ -475,34 +756,22 @@ class MainActivity : AppCompatActivity() {
         webView.visibility = View.INVISIBLE
     }
 
-    /** Обновить текст под спиннером загрузки (из фонового потока) */
     private fun updateLoadingText(text: String) {
-        mainHandler.post {
-            loadingText.text = text
-        }
+        mainHandler.post { loadingText.text = text }
     }
 
     private fun checkForUpdates() {
         val updateChecker = UpdateChecker(this)
         updateChecker.checkForUpdates(BuildConfig.VERSION_NAME, object : UpdateChecker.UpdateCallback {
             override fun onUpdateAvailable(latestVersion: String, downloadUrl: String) {
-                mainHandler.post {
-                    updateChecker.showUpdateDialog(latestVersion, downloadUrl)
-                }
+                mainHandler.post { updateChecker.showUpdateDialog(latestVersion, downloadUrl) }
             }
-
-            override fun onNoUpdate() {
-                Log.i(TAG, "No updates available")
-            }
-
-            override fun onError(e: Exception) {
-                Log.e(TAG, "Error checking for updates", e)
-            }
+            override fun onNoUpdate() {}
+            override fun onError(e: Exception) {}
         })
     }
 
     private fun startPulseAnimation() {
-        // Expressive spring animation for the pulse effect
         val scaleXAnim = SpringAnimation(pulseView, DynamicAnimation.SCALE_X, 1.5f).apply {
             spring = SpringForce().apply {
                 dampingRatio = SpringForce.DAMPING_RATIO_MEDIUM_BOUNCY
@@ -518,24 +787,19 @@ class MainActivity : AppCompatActivity() {
             }
         }
         val alphaAnim = pulseView.animate().alpha(0f).setDuration(1000)
-
         scaleXAnim.addEndListener { _, _, _, _ ->
             pulseView.postDelayed({
                 pulseView.scaleX = 1f
                 pulseView.scaleY = 1f
                 pulseView.alpha = 0.6f
-                if (splashOverlay.visibility == View.VISIBLE) {
-                    startPulseAnimation()
-                }
+                if (splashOverlay.visibility == View.VISIBLE) startPulseAnimation()
             }, 100)
         }
-
         scaleXAnim.start()
         scaleYAnim.start()
         alphaAnim.start()
     }
 
-    /** Плавно убрать splash-overlay с анимацией fade-out и небольшим scale-up */
     private fun hideSplashWithAnimation() {
         splashOverlay.animate()
             .alpha(0f)
@@ -549,13 +813,8 @@ class MainActivity : AppCompatActivity() {
                 splashOverlay.scaleX = 1f
                 splashOverlay.scaleY = 1f
                 webView.visibility = View.VISIBLE
-                
-                // Анимация появления WebView
                 webView.alpha = 0f
-                webView.animate()
-                    .alpha(1f)
-                    .setDuration(400)
-                    .start()
+                webView.animate().alpha(1f).setDuration(400).start()
             }
             .start()
     }

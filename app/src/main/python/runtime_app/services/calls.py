@@ -68,31 +68,58 @@ def _process_schedule(schedule_list, current_total, now_msk):
         data.append(item)
     return data, active
 
+from services.gist_service import get_call_schedule
+
 def get_calls_context(test_time: str | None = None) -> dict[str, Any]:
     """
     Returns the call schedule with information about active items and countdowns.
     """
     now_msk = get_now()
-    is_saturday = now_msk.weekday() == 5
+
+    # Пытаемся получить переопределенное расписание из Gist
+    date_str = now_msk.strftime("%d.%m.%Y")
+    global_schedules = get_call_schedule()
+    custom_content = global_schedules.get(date_str)
+
+    current_schedule = WEEKDAY_SCHEDULE
+    if now_msk.weekday() == 5:
+        current_schedule = SATURDAY_SCHEDULE
+
+    if custom_content:
+        try:
+            # Парсим кастомное расписание (формат: "08:00 - 09:20\n09:30 - 10:50...")
+            new_schedule = []
+            lines = [l.strip() for l in custom_content.split("\n") if l.strip()]
+            for i, line in enumerate(lines):
+                parts = line.split("-")
+                if len(parts) == 2:
+                    start, end = parts[0].strip(), parts[1].strip()
+                    new_schedule.append(('lesson', i + 1, start, end))
+                    # Добавляем перемены, если это не последняя пара
+                    if i < len(lines) - 1:
+                        next_line = lines[i+1]
+                        next_parts = next_line.split("-")
+                        if len(next_parts) == 2:
+                            next_start = next_parts[0].strip()
+                            new_schedule.append(('break', 'Перемена', end, next_start))
+            if new_schedule:
+                current_schedule = new_schedule
+        except Exception as e:
+            print(f"Error parsing custom schedule: {e}")
 
     current_total = now_msk.hour * 60 + now_msk.minute
 
-    weekday_data, weekday_active = _process_schedule(WEEKDAY_SCHEDULE, current_total, now_msk)
-    saturday_data, saturday_active = _process_schedule(SATURDAY_SCHEDULE, current_total, now_msk)
+    # Для теста через test_time (если передано)
+    if test_time:
+        try:
+            th, tm = map(int, test_time.split(":"))
+            current_total = th * 60 + tm
+        except: pass
 
-    active_item = saturday_active if is_saturday else weekday_active
-    schedule_data = saturday_data if is_saturday else weekday_data
+    data, active = _process_schedule(current_schedule, current_total, now_msk)
 
     return {
-        "items": schedule_data,
-        "active_item": active_item,
+        "items": data,
+        "active_item": active,
         "current_total_minutes": current_total,
-        "weekday_items": weekday_data,
-        "saturday_items": saturday_data
-    }
-
-    return {
-        "items": schedule_data,
-        "active_item": active_item,
-        "current_total_minutes": current_total
     }

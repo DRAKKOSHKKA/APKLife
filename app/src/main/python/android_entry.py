@@ -26,19 +26,9 @@ def _runtime_root() -> Path:
     return Path(__file__).resolve().parent / "runtime_app"
 
 
-def start_server(app_version: str = "0.1.0") -> None:
+def start_server(app_version: str = "0.1.0", android_id: str = "unknown", gist_id: str = "", gist_token: str = "") -> None:
     """
     Запускает Flask-сервер один раз в фоновом daemon-потоке.
-
-    Функция thread-safe: повторные вызовы игнорируются благодаря
-    глобальному флагу _SERVER_STARTED и мьютексу _LOCK.
-
-    Шаги:
-    1. Устанавливает версию приложения в окружение для config.py
-    2. Добавляет runtime_app/ в sys.path, чтобы Python нашёл наш код
-    3. Устанавливает рабочую директорию для templates и static
-    4. Импортирует create_app() из app.py
-    5. Запускает Flask app.run() в daemon-потоке
     """
     global _SERVER_STARTED  # noqa: PLW0603
 
@@ -46,8 +36,11 @@ def start_server(app_version: str = "0.1.0") -> None:
         if _SERVER_STARTED:
             return
 
-        # Прокидываем версию из Android в конфиг Python
+        # Прокидываем настройки в окружение
         os.environ["APP_VERSION"] = app_version
+        os.environ["DEVICE_ID"] = android_id
+        os.environ["GITHUB_GIST_ID"] = gist_id
+        os.environ["GITHUB_TOKEN"] = gist_token
 
         runtime_root = _runtime_root()
 

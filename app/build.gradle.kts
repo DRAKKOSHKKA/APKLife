@@ -75,6 +75,7 @@ dependencies {
     implementation("androidx.core:core-splashscreen:1.0.1")
     implementation("androidx.webkit:webkit:1.11.0")
     implementation("androidx.dynamicanimation:dynamicanimation-ktx:1.0.0-alpha03")
+    implementation("androidx.biometric:biometric:1.1.0")
 
     testImplementation("junit:junit:4.13.2")
 }

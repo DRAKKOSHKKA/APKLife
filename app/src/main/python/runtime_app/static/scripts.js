@@ -44,19 +44,6 @@ const btnDisableDevMode = document.getElementById("btnDisableDevMode");
 const DEV_KEY = "devMode";
 
 /**
- * Генерирует текущий код разработчика на основе времени.
- * Формат: dev-d[день]m[месяц]d[год_последние_2_цифры]h[час]
- */
-function getDevCode() {
-    const now = new Date();
-    const d = String(now.getDate()).padStart(2, '0');
-    const m = String(now.getMonth() + 1).padStart(2, '0');
-    const y = String(now.getFullYear()).slice(-2);
-    const h = String(now.getHours()).padStart(2, '0');
-    return `dev-d${d}m${m}d${y}h${h}`;
-}
-
-/**
  * Функция обновления языка интерфейса.
  * Заменяет параметр "lang" в URL адресе страницы и перезагружает ее.
  */
@@ -99,7 +86,50 @@ function applyDevModeState() {
         devMenuItem.classList.toggle("d-none", !enabled);
     }
 
+    // Интеграция панели администратора для Android
+    updateAdminButton();
+
 	return enabled;
+}
+
+/**
+ * Интеграция кнопки администратора (для Android).
+ * Появляется рядом с 3 точками, если включен режим разработчика.
+ */
+function updateAdminButton() {
+    const enabled = localStorage.getItem(DEV_KEY) === "true";
+    const actions = document.querySelector(".app-bar-actions");
+    if (!actions) return;
+
+    let adminBtn = document.getElementById("admin-panel-btn");
+
+    if (enabled) {
+        if (!adminBtn) {
+            adminBtn = document.createElement("a");
+            adminBtn.id = "admin-panel-btn";
+            adminBtn.href = "#";
+            adminBtn.className = "app-bar-action me-2";
+            adminBtn.innerHTML = '<i class="bi bi-shield-lock"></i>';
+            adminBtn.title = "Админ-панель";
+            adminBtn.onclick = (e) => {
+                e.preventDefault();
+                if (window.AndroidBridge && window.AndroidBridge.showAdminMenu) {
+                    window.AndroidBridge.showAdminMenu();
+                } else {
+                    console.log("Admin Panel clicked (Web/Debug)");
+                }
+            };
+            // Вставляем перед 3 точками (dropdown)
+            const dropdown = actions.querySelector(".dropdown");
+            if (dropdown) {
+                actions.insertBefore(adminBtn, dropdown);
+            } else {
+                actions.appendChild(adminBtn);
+            }
+        }
+    } else {
+        if (adminBtn) adminBtn.remove();
+    }
 }
 
 /**
@@ -271,17 +301,33 @@ if (closeDevOptionsBtn && modalDevOptions) {
 }
 
 if (btnVerifyDevCode && modalDevAuth && devCodeInput) {
-    btnVerifyDevCode.onclick = () => {
+    btnVerifyDevCode.onclick = async () => {
         const input = devCodeInput.value.trim();
-        const correctCode = getDevCode();
-        if (input === correctCode) {
-            enableDevMode();
-            hideModal(modalDevAuth);
-            devCodeInput.value = "";
-        } else {
-            alert("Неверный код доступа!");
-            devCodeInput.classList.add("is-invalid");
-            setTimeout(() => devCodeInput.classList.remove("is-invalid"), 500);
+
+        try {
+            const response = await fetch("/auth/verify", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ code: input })
+            });
+            const result = await response.json();
+
+            if (result.ok) {
+                // Вместо немедленной активации запрашиваем биометрию у Android
+                if (window.AndroidBridge && window.AndroidBridge.requestAdminAccess) {
+                    window.AndroidBridge.requestAdminAccess();
+                } else {
+                    enableDevMode(); // Fallback для веба
+                }
+                hideModal(modalDevAuth);
+                devCodeInput.value = "";
+            } else {
+                alert(result.message || "Неверный код доступа!");
+                devCodeInput.classList.add("is-invalid");
+                setTimeout(() => devCodeInput.classList.remove("is-invalid"), 500);
+            }
+        } catch (e) {
+            alert("Ошибка связи с сервером проверки");
         }
     };
 }
@@ -507,13 +553,12 @@ function setupDevModeUnlock() {
 	if (!target) return;
 
 	let taps = [];
+
 	target.addEventListener("click", () => {
 		const now = Date.now();
-		// Очищаем клики, сделанные более 10 секунд назад
 		taps = taps.filter((t) => now - t < 10000);
 		taps.push(now);
 
-		// Если за 10 секунд сделано 10 кликов — показываем окно авторизации!
 		if (taps.length >= 10) {
             if (localStorage.getItem(DEV_KEY) === "true") {
                 showModal(modalDevOptions);

@@ -31,6 +31,7 @@ from services.utils_schedule import (
 )
 from services.mock_service import get_mock_schedule
 from services.time_utils import get_now
+from services.gist_service import get_call_schedule
 
 
 def build_base_context() -> dict[str, Any]:
@@ -64,6 +65,7 @@ def build_base_context() -> dict[str, Any]:
         "warning": None,  # Предупреждения (например, устаревший кэш при ошибке сети)
         "error_type": None,  # Тип технической ошибки для логов
         "metrics": {},  # Системные метрики для DEV-панели
+        "global_notice": None, # Глобальное объявление (из Gist)
     }
 
 
@@ -140,7 +142,34 @@ def mark_current_lessons(schedule: dict[str, Any], active_day: str | None, test_
         return
 
     is_sat = "Суббота" in active_day or "Сб" in active_day
-    current_calls = SATURDAY_SCHEDULE if is_sat else WEEKDAY_SCHEDULE
+
+    # --- ИНТЕГРАЦИЯ КАСТОМНЫХ ЗВОНКОВ ---
+    # Пытаемся получить переопределенное расписание из Gist для даты этого дня
+    custom_calls = None
+    try:
+        # Извлекаем дату из строки дня (например "Пн 25.05.2026" или "25.05.2026")
+        # Формат даты в ключе Gist: "ДД.ММ.ГГГГ"
+        parts = active_day.split(" ")
+        date_str = parts[-1] if len(parts) > 1 else active_day
+
+        global_schedules = get_call_schedule()
+        custom_content = global_schedules.get(date_str)
+
+        if custom_content:
+            new_schedule = []
+            lines = [l.strip() for l in custom_content.split("\n") if l.strip()]
+            for i, line in enumerate(lines):
+                p = line.split("-")
+                if len(p) == 2:
+                    new_schedule.append(('lesson', i + 1, p[0].strip(), p[1].strip()))
+            if new_schedule:
+                custom_calls = new_schedule
+    except Exception as e:
+        print(f"Error integrating custom calls into lessons: {e}")
+
+    current_calls = custom_calls if custom_calls else (SATURDAY_SCHEDULE if is_sat else WEEKDAY_SCHEDULE)
+    # ----------------------------------
+
     # Извлекаем только уроки
     lesson_calls = [c for c in current_calls if c[0] == 'lesson']
 
@@ -367,6 +396,18 @@ def load_schedule_context(args):
             "test_time": args.get("test_time"),
         }
     )
+
+    # Внедряем глобальное объявление если оно есть для этой даты
+    if active_day:
+        # Извлекаем дату из строки дня (например "Пн 25.05" -> "25.05.2026")
+        try:
+            date_part = active_day.split(" ")[1] # "25.05"
+            full_date = f"{date_part}.{get_now().year}" # Упрощенно
+            global_data = get_call_schedule()
+            context["global_notice"] = global_data.get(full_date)
+        except:
+            pass
+
     context = _with_cache_state(context, week_id or get_current_week(), entity_info)
 
     # Логируем успешность выполнения операции для метрик рантайма

@@ -9,6 +9,8 @@ from services.config import settings
 from services.runtime_state import snapshot_state
 from services.utils_schedule import get_current_day_name, get_current_week
 from services.version import get_version_status
+from services.auth_service import verify_code
+from services.gist_service import get_call_schedule, update_call_schedule, delete_call_schedule
 
 bp_main = Blueprint("main", __name__)
 
@@ -48,3 +50,50 @@ def health():
 def version():
     """Return version update info."""
     return jsonify(get_version_status())
+
+@bp_main.route("/auth/verify", methods=["POST"])
+def auth_verify():
+    """Проверка кода администратора."""
+    data = request.get_json()
+    code = data.get("code")
+    ok, message = verify_code(code)
+    if ok:
+        return jsonify({"ok": True})
+    return jsonify({"ok": False, "message": message}), 403
+
+@bp_main.route("/admin/schedule", methods=["GET"])
+def get_admin_schedule():
+    """Получение расписания звонков."""
+    date = request.args.get("date")
+    data = get_call_schedule()
+    if date:
+        return jsonify({"content": data.get(date, "")})
+    return jsonify(data)
+
+@bp_main.route("/admin/schedule", methods=["POST"])
+def post_admin_schedule():
+    """Обновление расписания звонков."""
+    try:
+        data = request.get_json()
+        print(f"DEBUG POST /admin/schedule: {data}")
+        date = data.get("date")
+        content = data.get("content")
+        delete_mode = data.get("delete", False)
+
+        if not date:
+            return jsonify({"ok": False, "message": "Не указана дата"}), 400
+
+        if delete_mode:
+            if delete_call_schedule(date):
+                return jsonify({"ok": True})
+            return jsonify({"ok": False, "message": "Ошибка удаления из Gist"}), 500
+
+        if content is None:
+            return jsonify({"ok": False, "message": "Неверные данные"}), 400
+
+        if update_call_schedule(date, content):
+            return jsonify({"ok": True})
+        return jsonify({"ok": False, "message": "Ошибка обновления Gist"}), 500
+    except Exception as e:
+        print(f"DEBUG POST ERROR: {e}")
+        return jsonify({"ok": False, "message": str(e)}), 500
