@@ -375,6 +375,41 @@ def load_schedule_context(args):
     if active_day:
         schedule = {active_day: schedule[active_day]}
 
+    # Группировка пустых пар
+    if schedule and active_day and schedule.get(active_day):
+        raw_lessons = schedule[active_day]
+        grouped_lessons = []
+        current_empty_group = None
+
+        for idx, lesson_list in enumerate(raw_lessons):
+            period_index = idx + 1
+            is_empty = not (lesson_list and lesson_list[0].get("subject"))
+
+            if is_empty:
+                if current_empty_group is None:
+                    current_empty_group = {
+                        "type": "empty_group",
+                        "start_index": period_index,
+                        "end_index": period_index,
+                        "lessons": lesson_list
+                    }
+                else:
+                    current_empty_group["end_index"] = period_index
+            else:
+                if current_empty_group:
+                    grouped_lessons.append(current_empty_group)
+                    current_empty_group = None
+                grouped_lessons.append({
+                    "type": "lesson",
+                    "index": period_index,
+                    "lessons": lesson_list
+                })
+
+        if current_empty_group:
+            grouped_lessons.append(current_empty_group)
+
+        schedule[active_day] = grouped_lessons
+
     # Заполняем контекст результатами
     context.update(
         {
@@ -419,6 +454,7 @@ def load_schedule_context(args):
     return context
 
 
+
 def force_refresh_context(args):
     """
     Принудительное обновление контекста расписания из сети (Network-only стратегия).
@@ -460,6 +496,41 @@ def force_refresh_context(args):
 
     if active_day:
         schedule = {active_day: schedule[active_day]}
+
+    # Группировка пустых пар
+    if schedule and active_day and schedule.get(active_day):
+        raw_lessons = schedule[active_day]
+        grouped_lessons = []
+        current_empty_group = None
+
+        for idx, lesson_list in enumerate(raw_lessons):
+            period_index = idx + 1
+            is_empty = not (lesson_list and lesson_list[0].get("subject"))
+
+            if is_empty:
+                if current_empty_group is None:
+                    current_empty_group = {
+                        "type": "empty_group",
+                        "start_index": period_index,
+                        "end_index": period_index,
+                        "lessons": lesson_list
+                    }
+                else:
+                    current_empty_group["end_index"] = period_index
+            else:
+                if current_empty_group:
+                    grouped_lessons.append(current_empty_group)
+                    current_empty_group = None
+                grouped_lessons.append({
+                    "type": "lesson",
+                    "index": period_index,
+                    "lessons": lesson_list
+                })
+
+        if current_empty_group:
+            grouped_lessons.append(current_empty_group)
+
+        schedule[active_day] = grouped_lessons
 
     context = build_base_context()
     context.update(

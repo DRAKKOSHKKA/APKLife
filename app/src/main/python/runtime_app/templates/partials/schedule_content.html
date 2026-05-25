@@ -49,56 +49,93 @@
 	<div class="card-body p-0">
 		{% if lessons %}
 		<ul class="list-group list-group-flush">
-			{% for lesson_list in lessons %}
-			{% set period_index = loop.index %}
-            {# Получаем время из расписания звонков по индексу пары #}
-            {% set call_time = day_lessons_times[period_index - 1] if period_index <= day_lessons_times|length else none %}
-            {% set display_time = (call_time.start + '-' + call_time.end) if call_time else lesson_list[0].time %}
+			{% for group in lessons %}
+                {% if group.type == 'lesson' %}
+                    {% set period_index = group.index %}
+                    {% set lesson_list = group.lessons %}
+                    {# Получаем время из расписания звонков по индексу пары #}
+                    {% set call_time = day_lessons_times[period_index - 1] if period_index <= day_lessons_times|length else none %}
+                    {% set display_time = (call_time.start + '-' + call_time.end) if call_time else lesson_list[0].time %}
 
-			<li class="list-group-item lesson-item">
-				{% if lesson_list %}
-					{% for lesson in lesson_list %}
-					<div class="lesson {% if lesson.is_current %}current-lesson{% endif %} {% if lesson_list|length > 1 %}multiple-lesson{% endif %} {% if not lesson.subject %}empty-lesson{% if 'Сб' in day or 'Вс' in day %} weekend-empty{% endif %}{% endif %}">
-						<div class="lesson-content">
-							{% if display_time %}
-							<div class="time-wrapper">
-								<div class="time">
-									<i class="bi bi-clock"></i>
-									{% if lesson_list|length > 1 %}<small> #{{ loop.index }}:</small>{% endif %} {{ display_time }}
-								</div>
-								<div class="period-badge">{{ period_index }}</div>
-							</div>
-							{% endif %}
-							{% if lesson.subject %}
-							<div class="subject"><i class="bi bi-book"></i> {{ lesson.subject.rstrip(',') }}</div>
-							{% if lesson.teacher %}<div class="teacher"><i class="bi bi-person"></i> {{ lesson.teacher.rstrip(',') }}</div>{% endif %}
-							{% if lesson.room %}<div class="room"><i class="bi bi-geo-alt"></i> {{ lesson.room }}</div>{% endif %}
-							{% if lesson.group and (group_info.Type == "Teacher" or group_info.Type == "Classroom") %}<div class="group"><i class="bi bi-people"></i> {{ lesson.group }}</div>{% endif %}
-							{% else %}
-							<div class="empty-lesson-content">
-								<div class="empty-lesson-icon"><i class="bi bi-emoji-smile"></i></div>
-								<div class="empty-lesson-text">{{ t('no_lesson') }}</div>
-								<div class="empty-lesson-subtext">{{ t('rest_time') }}</div>
-							</div>
-							{% endif %}
-						</div>
-					</div>
-					{% if not loop.last %}<hr class="lesson-divider" />{% endif %}
-					{% endfor %}
-				{% endif %}
-			</li>
+                    <li class="list-group-item lesson-item">
+                        {% if lesson_list %}
+                            {% for lesson in lesson_list %}
+                            <div class="lesson {% if lesson.is_current %}current-lesson{% endif %} {% if lesson_list|length > 1 %}multiple-lesson{% endif %}">
+                                <div class="lesson-content">
+                                    {% if display_time %}
+                                    <div class="time-wrapper">
+                                        <div class="time">
+                                            <i class="bi bi-clock"></i>
+                                            {% if lesson_list|length > 1 %}<small> #{{ loop.index }}:</small>{% endif %} {{ display_time }}
+                                        </div>
+                                        <div class="period-badge">{{ period_index }}</div>
+                                    </div>
+                                    {% endif %}
+                                    <div class="subject"><i class="bi bi-book"></i> {{ lesson.subject.rstrip(',') }}</div>
+                                    {% if lesson.teacher %}<div class="teacher"><i class="bi bi-person"></i> {{ lesson.teacher.rstrip(',') }}</div>{% endif %}
+                                    {% if lesson.room %}<div class="room"><i class="bi bi-geo-alt"></i> {{ lesson.room }}</div>{% endif %}
+                                    {% if lesson.group and (group_info.Type == "Teacher" or group_info.Type == "Classroom") %}<div class="group"><i class="bi bi-people"></i> {{ lesson.group }}</div>{% endif %}
+                                </div>
+                            </div>
+                            {% if not loop.last %}<hr class="lesson-divider" />{% endif %}
+                            {% endfor %}
+                        {% endif %}
+                    </li>
 
-            {# Отображение перемены #}
-            {% set break_idx = 2 * period_index - 1 %}
-            {% if not loop.last and break_idx < current_day_calls|length %}
-                {% set break_item = current_day_calls[break_idx] %}
-                <li class="list-group-item break-item-row {% if break_item.is_active and is_today %}active-break{% endif %}">
-                    <div class="d-flex align-items-center justify-content-between text-muted small">
-                        <span><i class="bi bi-cup-hot me-1"></i> {{ break_item.label }}</span>
-                        <span>{{ break_item.start }} - {{ break_item.end }}</span>
-                    </div>
-                </li>
-            {% endif %}
+                    {# Отображение перемены #}
+                    {% set break_idx = 2 * period_index - 1 %}
+                    {% if not loop.last and break_idx < current_day_calls|length %}
+                        {% set break_item = current_day_calls[break_idx] %}
+                        <li class="list-group-item break-item-row {% if break_item.is_active and is_today %}active-break{% endif %}">
+                            <div class="d-flex align-items-center justify-content-between text-muted small">
+                                <span><i class="bi bi-cup-hot me-1"></i> {{ break_item.label }}</span>
+                                <span>{{ break_item.start }} - {{ break_item.end }}</span>
+                            </div>
+                        </li>
+                    {% endif %}
+                {% elif group.type == 'empty_group' %}
+                    {# Тип 'empty_group' #}
+                    {% set first_idx = group.start_index %}
+                    {% set last_idx = group.end_index %}
+
+                    {% set first_call = day_lessons_times[first_idx - 1] if first_idx <= day_lessons_times|length else none %}
+                    {% set last_call = day_lessons_times[last_idx - 1] if last_idx <= day_lessons_times|length else none %}
+
+                    {% set start_time = first_call.start if first_call else group.lessons[0].time.split('-')[0] if group.lessons[0].time else '??:??' %}
+                    {% set end_time = last_call.end if last_call else group.lessons[0].time.split('-')[-1] if group.lessons[0].time else '??:??' %}
+
+                    <li class="list-group-item lesson-item">
+                        <div class="lesson empty-lesson {% if 'Сб' in day or 'Вс' in day %} weekend-empty{% endif %}">
+                            <div class="lesson-content">
+                                <div class="time-wrapper">
+                                    <div class="time">
+                                        <i class="bi bi-clock"></i> {{ start_time }}-{{ end_time }}
+                                    </div>
+                                    <div class="period-badge">{{ first_idx }}{% if first_idx != last_idx %}-{{ last_idx }}{% endif %}</div>
+                                </div>
+                                <div class="empty-lesson-content">
+                                    <div class="empty-lesson-icon"><i class="bi bi-emoji-smile"></i></div>
+                                    <div class="empty-lesson-text">Пустые пары</div>
+                                    <div class="empty-lesson-subtext">{{ t('rest_time') }}</div>
+                                </div>
+                            </div>
+                        </div>
+                    </li>
+
+                    {# Перемена после группы пустых пар (если не конец дня) #}
+                    {% if not loop.last %}
+                        {% set break_idx = 2 * last_idx - 1 %}
+                        {% if break_idx < current_day_calls|length %}
+                            {% set break_item = current_day_calls[break_idx] %}
+                            <li class="list-group-item break-item-row {% if break_item.is_active and is_today %}active-break{% endif %}">
+                                <div class="d-flex align-items-center justify-content-between text-muted small">
+                                    <span><i class="bi bi-cup-hot me-1"></i> {{ break_item.label }}</span>
+                                    <span>{{ break_item.start }} - {{ break_item.end }}</span>
+                                </div>
+                            </li>
+                        {% endif %}
+                    {% endif %}
+                {% endif %}
 			{% endfor %}
 		</ul>
 		{% endif %}

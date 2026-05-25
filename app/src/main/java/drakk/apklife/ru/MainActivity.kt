@@ -101,6 +101,13 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
+        // Запрашиваем разрешение на уведомления для Android 13+
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            if (androidx.core.content.ContextCompat.checkSelfPermission(this, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                androidx.core.app.ActivityCompat.requestPermissions(this, arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 101)
+            }
+        }
+
         val swipeRefreshLayout = findViewById<SwipeRefreshLayout>(R.id.swipeRefresh)
         swipeRefreshLayout.isEnabled = false
 
@@ -175,19 +182,24 @@ class MainActivity : AppCompatActivity() {
         val view = layoutInflater.inflate(R.layout.dialog_gist_settings, null)
         val editGistId = view.findViewById<TextInputEditText>(R.id.editGistId)
         val editToken = view.findViewById<TextInputEditText>(R.id.editToken)
+        val switchNotifications = view.findViewById<com.google.android.material.materialswitch.MaterialSwitch>(R.id.switchNotifications)
 
         editGistId?.setText(prefs.getString("gist_id", ""))
         editToken?.setText(prefs.getString("gist_token", ""))
+        switchNotifications?.isChecked = prefs.getBoolean("notifications_enabled", true)
 
         MaterialAlertDialogBuilder(this)
-            .setTitle("Настройка Gist")
+            .setTitle("Настройки")
             .setView(view)
             .setPositiveButton("Сохранить") { _, _ ->
                 val gistId = editGistId?.text.toString()
                 val token = editToken?.text.toString()
+                val notificationsEnabled = switchNotifications?.isChecked ?: true
+                
                 prefs.edit()
                     .putString("gist_id", gistId)
                     .putString("gist_token", token)
+                    .putBoolean("notifications_enabled", notificationsEnabled)
                     .apply()
                 
                 // Обновляем в Python
@@ -644,6 +656,31 @@ class MainActivity : AppCompatActivity() {
         
         webView.addJavascriptInterface(webInterface, "AndroidTheme")
         webView.addJavascriptInterface(webInterface, "AndroidBridge")
+        
+        // Добавляем новый интерфейс для уведомлений
+        val notificationInterface = object {
+            @JavascriptInterface
+            fun updateNotification(title: String, text: String) {
+                if (prefs.getBoolean("notifications_enabled", true)) {
+                    mainHandler.post {
+                        showTimerNotification(title, text)
+                    }
+                } else {
+                    mainHandler.post {
+                        cancelTimerNotification()
+                    }
+                }
+            }
+            
+            @JavascriptInterface
+            fun clearNotification() {
+                mainHandler.post {
+                    cancelTimerNotification()
+                }
+            }
+        }
+        webView.addJavascriptInterface(notificationInterface, "AndroidNotification")
+
         webView.overScrollMode = View.OVER_SCROLL_NEVER
 
         webView.webViewClient = object : WebViewClient() {
@@ -772,32 +809,26 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startPulseAnimation() {
-        val scaleXAnim = SpringAnimation(pulseView, DynamicAnimation.SCALE_X, 1.5f).apply {
-            spring = SpringForce().apply {
-                dampingRatio = SpringForce.DAMPING_RATIO_MEDIUM_BOUNCY
-                stiffness = SpringForce.STIFFNESS_LOW
-                finalPosition = 1.5f
+        if (splashOverlay.visibility != View.VISIBLE) return
+
+        // Полностью заменяем SpringAnimation на стандартный Animator
+        // Это гарантирует отсутствие ошибок "Final position cannot be greater than max value"
+        pulseView.scaleX = 1f
+        pulseView.scaleY = 1f
+        pulseView.alpha = 0.5f
+
+        pulseView.animate()
+            .scaleX(1.8f)
+            .scaleY(1.8f)
+            .alpha(0f)
+            .setDuration(2000)
+            .setInterpolator(AccelerateDecelerateInterpolator())
+            .withEndAction {
+                if (splashOverlay.visibility == View.VISIBLE) {
+                    startPulseAnimation()
+                }
             }
-        }
-        val scaleYAnim = SpringAnimation(pulseView, DynamicAnimation.SCALE_Y, 1.5f).apply {
-            spring = SpringForce().apply {
-                dampingRatio = SpringForce.DAMPING_RATIO_MEDIUM_BOUNCY
-                stiffness = SpringForce.STIFFNESS_LOW
-                finalPosition = 1.5f
-            }
-        }
-        val alphaAnim = pulseView.animate().alpha(0f).setDuration(1000)
-        scaleXAnim.addEndListener { _, _, _, _ ->
-            pulseView.postDelayed({
-                pulseView.scaleX = 1f
-                pulseView.scaleY = 1f
-                pulseView.alpha = 0.6f
-                if (splashOverlay.visibility == View.VISIBLE) startPulseAnimation()
-            }, 100)
-        }
-        scaleXAnim.start()
-        scaleYAnim.start()
-        alphaAnim.start()
+            .start()
     }
 
     private fun hideSplashWithAnimation() {
@@ -817,5 +848,40 @@ class MainActivity : AppCompatActivity() {
                 webView.animate().alpha(1f).setDuration(400).start()
             }
             .start()
+    }
+
+    private fun showTimerNotification(title: String, text: String) {
+        val channelId = "lesson_timer"
+        val notificationManager = getSystemService(android.content.Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            val channel = android.app.NotificationChannel(channelId, "Таймер пары", android.app.NotificationManager.IMPORTANCE_LOW).apply {
+                description = "Показывает время до конца текущей пары или перемены"
+                setShowBadge(false)
+            }
+            notificationManager.createNotificationChannel(channel)
+        }
+
+        val intent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val pendingIntent = android.app.PendingIntent.getActivity(this, 0, intent, android.app.PendingIntent.FLAG_IMMUTABLE)
+
+        val notification = androidx.core.app.NotificationCompat.Builder(this, channelId)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setOngoing(true) // Делает уведомление постоянным
+            .setOnlyAlertOnce(true) // Не вибрировать при каждом обновлении текста
+            .setContentIntent(pendingIntent)
+            .setVisibility(androidx.core.app.NotificationCompat.VISIBILITY_PUBLIC)
+            .build()
+
+        notificationManager.notify(1001, notification)
+    }
+
+    private fun cancelTimerNotification() {
+        val notificationManager = getSystemService(android.content.Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+        notificationManager.cancel(1001)
     }
 }

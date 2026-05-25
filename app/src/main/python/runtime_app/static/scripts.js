@@ -474,6 +474,10 @@ function initCountdownTimer() {
             if (mainDisplay) mainDisplay.textContent = "00:00";
             modalDisplays.forEach(d => d.textContent = "Завершено");
 
+            if (window.AndroidNotification) {
+                window.AndroidNotification.clearNotification();
+            }
+
             clearInterval(countdownInterval);
             // Когда таймер истек — инициируем фоновое обновление расписания
             setTimeout(() => refreshScheduleInBackground(), 2000);
@@ -488,6 +492,22 @@ function initCountdownTimer() {
         const timeStr = `${mStr}:${sStr}`;
 
         if (mainDisplay) mainDisplay.textContent = timeStr;
+
+        // --- УВЕДОМЛЕНИЕ ДЛЯ ANDROID ---
+        if (window.AndroidNotification) {
+            let label = "Пара идет";
+            const badge = document.querySelector(".md3-timer-badge");
+            if (badge) {
+                if (badge.classList.contains("break-timer")) {
+                    label = "Перемена";
+                } else {
+                    const currentLessonTitle = document.querySelector(".current-lesson .subject")?.textContent;
+                    if (currentLessonTitle) label = currentLessonTitle.trim();
+                }
+            }
+            window.AndroidNotification.updateNotification(label, `Осталось ${timeStr}`);
+        }
+        // ------------------------------
 
         // Добавляем проверку, если нужно обновить имя пары
         const lessonNameEl = document.getElementById("lesson-name");

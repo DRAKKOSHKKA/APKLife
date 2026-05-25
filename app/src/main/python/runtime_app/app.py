@@ -22,6 +22,7 @@ logger = setup_logger(__name__)
 def create_app() -> Flask:
     """Build Flask app instance and register routes/middleware."""
     app = Flask(__name__)
+    app.jinja_env.add_extension('jinja2.ext.do')
 
     app.register_blueprint(bp_main)
     app.register_blueprint(bp_group, url_prefix="/group")
