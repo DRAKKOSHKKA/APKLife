@@ -411,6 +411,7 @@ async function refreshScheduleInBackground() {
 				offline: !!payload.offline,
 				cacheState: payload.cache_state,
 				metrics: payload.metrics,
+                nextItemStartIso: payload.next_item_start_iso
 			};
 			setOfflineIndicator(!!payload.offline || !navigator.onLine);
 
@@ -448,8 +449,6 @@ function initCountdownTimer() {
     const mainDisplay = document.getElementById("timer-display");
     const modalDisplays = document.querySelectorAll(".modal-timer-display");
 
-    if (!mainTimerContainer && modalDisplays.length === 0) return;
-
     // Получаем время окончания из любого доступного элемента
     let endIso = null;
     if (mainTimerContainer) endIso = mainTimerContainer.dataset.end;
@@ -462,7 +461,22 @@ function initCountdownTimer() {
         }
     }
 
-    if (!endIso) return;
+    // Если нет активного таймера, но есть время следующего события - ждем его
+    if (!endIso) {
+        const nextStartIso = window.__SERVER_STATE__ && window.__SERVER_STATE__.nextItemStartIso;
+        if (nextStartIso) {
+            const nextDate = new Date(nextStartIso);
+            const checkNext = () => {
+                const now = getNow();
+                if (nextDate - now <= 0) {
+                    clearInterval(countdownInterval);
+                    refreshScheduleInBackground();
+                }
+            };
+            countdownInterval = setInterval(checkNext, 1000);
+        }
+        return;
+    }
 
     const endDate = new Date(endIso);
 
@@ -480,7 +494,8 @@ function initCountdownTimer() {
 
             clearInterval(countdownInterval);
             // Когда таймер истек — инициируем фоновое обновление расписания
-            setTimeout(() => refreshScheduleInBackground(), 2000);
+            // Уменьшаем задержку до 500мс для более быстрой реакции
+            setTimeout(() => refreshScheduleInBackground(), 500);
             return;
         }
 

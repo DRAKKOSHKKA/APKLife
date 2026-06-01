@@ -50,9 +50,13 @@ def create_app() -> Flask:
         today_short = ru_days[now_msk.weekday()]
         today_full = ru_days_full[now_msk.weekday()]
 
+        from services.http_client import is_probably_offline
+        version_info = get_version_status()
+        is_offline = is_probably_offline()
+
         return {
-            "version_status": get_version_status(),
-            "offline": False,
+            "version_status": version_info,
+            "offline": is_offline,
             "cache_state": "unknown",
             "metrics": snapshot(),
             "t": tr,

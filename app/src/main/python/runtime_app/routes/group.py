@@ -31,6 +31,11 @@ def refresh_page():
     """Force refresh schedule from network and return rendered fragment for UI update."""
     context = force_refresh_context(request.args)
     html = render_template("partials/schedule_content.html", **context)
+
+    # Получаем актуальное расписание звонков для JS
+    from services.calls import get_calls_context
+    calls = get_calls_context(request.args.get("test_time"))
+
     return jsonify(
         {
             "ok": bool(context.get("schedule")),
@@ -42,6 +47,7 @@ def refresh_page():
             "offline": context.get("offline"),
             "cache_state": context.get("cache_state"),
             "metrics": context.get("metrics"),
+            "next_item_start_iso": calls.get("next_item", {}).get("start_iso") if calls.get("next_item") else None
         }
     )
 

@@ -15,7 +15,7 @@ class UpdateChecker(private val context: Context) {
     companion object {
         private const val TAG = "UpdateChecker"
         private const val REPO_URL = "https://api.github.com/repos/DRAKKOSHKKA/APKLife/releases"
-        private const val DOWNLOAD_URL = "https://github.com/DRAKKOSHKKA/APKLife/releases"
+        private const val DOWNLOAD_URL = "https://www.rustore.ru/catalog/app/drakk.apklife.ru"
 
         internal fun isNewerVersion(current: String, latest: String): Boolean {
             val currentParts = current.split(".").map { it.toIntOrNull() ?: 0 }

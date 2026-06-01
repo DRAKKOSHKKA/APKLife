@@ -7,6 +7,8 @@ from typing import Any
 import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
+import threading
+from datetime import datetime, timedelta
 
 from services.config import settings
 from services.exceptions import ScheduleFetchError
@@ -14,12 +16,35 @@ from services.logging_config import get_logger
 
 logger = get_logger(__name__)
 
+# Глобальное состояние сети для быстрой проверки
+_NETWORK_STATUS = {
+    "is_offline": False,
+    "offline_until": datetime.min,
+    "lock": threading.Lock()
+}
+
+def mark_offline(seconds=30):
+    with _NETWORK_STATUS["lock"]:
+        _NETWORK_STATUS["is_offline"] = True
+        _NETWORK_STATUS["offline_until"] = datetime.now() + timedelta(seconds=seconds)
+
+def is_probably_offline():
+    with _NETWORK_STATUS["lock"]:
+        if not _NETWORK_STATUS["is_offline"]:
+            return False
+        if datetime.now() > _NETWORK_STATUS["offline_until"]:
+            _NETWORK_STATUS["is_offline"] = False
+            return False
+        return True
 
 class HttpClient:
-    """Wrapper around requests.Session with retry policy."""
+    """Wrapper around requests.Session with retry policy and offline awareness."""
 
     def __init__(self) -> None:
         self.session = requests.Session()
+        # Disable proxy lookup which can hang on Android when offline
+        self.session.trust_env = False
+
         retries = Retry(
             total=settings.retry_total,
             connect=settings.retry_total,
@@ -32,6 +57,11 @@ class HttpClient:
         self.session.mount("http://", adapter)
         self.session.mount("https://", adapter)
 
+    def _check_offline(self, url: str):
+        if is_probably_offline():
+            logger.info("http_skip_offline url=%s", url)
+            raise ScheduleFetchError(f"Skipping request due to probable offline status: {url}")
+
     def get_text(
         self,
         url: str,
@@ -41,6 +71,7 @@ class HttpClient:
         timeout: tuple[int, int] | None = None,
     ) -> str:
         """GET URL and return response text."""
+        self._check_offline(url)
         try:
             response = self.session.get(
                 url,
@@ -53,6 +84,10 @@ class HttpClient:
             response.encoding = "utf-8"
             logger.info("http_get_success url=%s status=%s", response.url, response.status_code)
             return str(response.text)
+        except (requests.ConnectTimeout, requests.ConnectionError) as exc:
+            mark_offline()
+            logger.warning("http_get_conn_failed url=%s reason=%s", url, exc)
+            raise ScheduleFetchError(f"Connection failed for {url}") from exc
         except requests.RequestException as exc:
             logger.warning("http_get_failed url=%s reason=%s", url, exc)
             raise ScheduleFetchError(f"Network request failed for {url}") from exc
@@ -66,6 +101,7 @@ class HttpClient:
         timeout: tuple[int, int] | None = None,
     ) -> Any:
         """GET URL and return JSON payload."""
+        self._check_offline(url)
         try:
             response = self.session.get(
                 url,
@@ -79,6 +115,9 @@ class HttpClient:
                 "http_get_json_success url=%s status=%s", response.url, response.status_code
             )
             return response.json()
+        except (requests.ConnectTimeout, requests.ConnectionError) as exc:
+            mark_offline()
+            raise ScheduleFetchError(f"Connection failed for {url}") from exc
         except requests.RequestException as exc:
             logger.warning("http_get_json_failed url=%s reason=%s", url, exc)
             raise ScheduleFetchError(f"Network request failed for {url}") from exc
@@ -96,6 +135,7 @@ class HttpClient:
         allow_statuses: tuple[int, ...] = (304,),
     ) -> tuple[int, Any | None, dict[str, str]]:
         """GET URL and return (status, payload, headers), tolerating selected statuses."""
+        self._check_offline(url)
         try:
             response = self.session.get(
                 url,
@@ -122,6 +162,9 @@ class HttpClient:
             payload: Any | None = response.json()
             logger.info("http_get_json_meta_success url=%s status=%s", response.url, status_code)
             return status_code, payload, headers_out
+        except (requests.ConnectTimeout, requests.ConnectionError) as exc:
+            mark_offline()
+            raise ScheduleFetchError(f"Connection failed for {url}") from exc
         except requests.RequestException as exc:
             logger.warning("http_get_json_meta_failed url=%s reason=%s", url, exc)
             raise ScheduleFetchError(f"Network request failed for {url}") from exc

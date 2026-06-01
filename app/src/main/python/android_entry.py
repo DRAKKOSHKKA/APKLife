@@ -26,7 +26,7 @@ def _runtime_root() -> Path:
     return Path(__file__).resolve().parent / "runtime_app"
 
 
-def start_server(app_version: str = "0.1.0", android_id: str = "unknown", gist_id: str = "", gist_token: str = "") -> None:
+def start_server(app_version: str = "0.1.0", android_id: str = "unknown", gist_id: str = "", gist_token: str = "", files_dir: str = "") -> None:
     """
     Запускает Flask-сервер один раз в фоновом daemon-потоке.
     """
@@ -42,6 +42,12 @@ def start_server(app_version: str = "0.1.0", android_id: str = "unknown", gist_i
         os.environ["GITHUB_GIST_ID"] = gist_id
         os.environ["GITHUB_TOKEN"] = gist_token
 
+        if files_dir:
+            os.environ["CACHE_DIR"] = os.path.join(files_dir, "cache")
+            os.environ["LOGS_DIR"] = os.path.join(files_dir, "logs")
+            os.environ["DATA_DIR"] = os.path.join(files_dir, "data")
+            os.environ["FAILED_HTML_DIR"] = os.path.join(files_dir, "failed_html")
+
         runtime_root = _runtime_root()
 
         # Добавляем путь к нашему Flask-приложению
@@ -52,17 +58,24 @@ def start_server(app_version: str = "0.1.0", android_id: str = "unknown", gist_i
 
         from app import create_app
 
-        app = create_app()
+        def run_flask():
+            try:
+                print("Starting Flask server on 0.0.0.0:5000...")
+                app = create_app()
+                app.run(
+                    host="0.0.0.0",
+                    port=5000,
+                    debug=False,
+                    use_reloader=False,
+                    threaded=True,
+                )
+            except Exception as e:
+                import traceback
+                print(f"FLASK CRASHED: {e}")
+                traceback.print_exc()
 
         thread = threading.Thread(
-            target=app.run,
-            kwargs={
-                "host": "127.0.0.1",
-                "port": 5000,
-                "debug": False,
-                "use_reloader": False,
-                "threaded": True,
-            },
+            target=run_flask,
             daemon=True,
         )
         thread.start()

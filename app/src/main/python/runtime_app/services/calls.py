@@ -118,8 +118,24 @@ def get_calls_context(test_time: str | None = None) -> dict[str, Any]:
 
     data, active = _process_schedule(current_schedule, current_total, now_msk)
 
+    next_item = None
+    if not active:
+        for item_type, label, start, end in current_schedule:
+            sh, sm = map(int, start.split(":"))
+            start_total = sh * 60 + sm
+            if start_total > current_total:
+                next_dt = now_msk.replace(hour=sh, minute=sm, second=0, microsecond=0)
+                next_item = {
+                    "type": item_type,
+                    "label": label,
+                    "start": start,
+                    "start_iso": next_dt.isoformat()
+                }
+                break
+
     return {
         "items": data,
         "active_item": active,
+        "next_item": next_item,
         "current_total_minutes": current_total,
     }

@@ -72,6 +72,51 @@
                             android:textSize="14sp" />
                     </com.google.android.material.textfield.TextInputLayout>
 
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Заготовки:"
+                        android:textAppearance="?attr/textAppearanceLabelSmall"
+                        android:layout_marginBottom="4dp" />
+
+                    <HorizontalScrollView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:scrollbars="none"
+                        android:layout_marginBottom="12dp">
+                        <LinearLayout
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal">
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/chipPresetDefault"
+                                style="@style/Widget.Material3.Chip.Suggestion"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Стандарт"
+                                android:layout_marginEnd="8dp"
+                                app:chipMinHeight="32dp"
+                                android:textSize="12sp" />
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/chipPreset1Hour"
+                                style="@style/Widget.Material3.Chip.Suggestion"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Пары 1ч"
+                                android:layout_marginEnd="8dp"
+                                app:chipMinHeight="32dp"
+                                android:textSize="12sp" />
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/chipPreset45Min"
+                                style="@style/Widget.Material3.Chip.Suggestion"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Пары 45м"
+                                app:chipMinHeight="32dp"
+                                android:textSize="12sp" />
+                        </LinearLayout>
+                    </HorizontalScrollView>
+
                     <!-- Сетка для пар (2 колонки) -->
                     <GridLayout
                         android:id="@+id/containerNewPairs"

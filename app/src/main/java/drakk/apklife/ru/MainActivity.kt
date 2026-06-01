@@ -300,19 +300,26 @@ class MainActivity : AppCompatActivity() {
         val btnClose = view.findViewById<MaterialButton>(R.id.btnClose)
         val container = view.findViewById<LinearLayout>(R.id.containerScheduleRows)
         val containerNewPairs = view.findViewById<android.widget.GridLayout>(R.id.containerNewPairs)
+        val chipDefault = view.findViewById<com.google.android.material.chip.Chip>(R.id.chipPresetDefault)
+        val chip1Hour = view.findViewById<com.google.android.material.chip.Chip>(R.id.chipPreset1Hour)
+        val chip45Min = view.findViewById<com.google.android.material.chip.Chip>(R.id.chipPreset45Min)
 
         val sdf = java.text.SimpleDateFormat("dd.MM.yyyy", java.util.Locale.getDefault())
         editDate?.setText(sdf.format(java.util.Date()))
 
         val defaultTimes = listOf(
-            "08:00" to "09:20",
-            "09:30" to "10:50",
-            "11:20" to "12:40",
-            "12:50" to "14:10",
-            "14:25" to "15:45",
-            "15:50" to "17:10",
-            "17:20" to "18:40",
-            "18:50" to "20:10"
+            "08:00" to "09:20", "09:30" to "10:50", "11:20" to "12:40", "12:50" to "14:10",
+            "14:25" to "15:45", "15:50" to "17:10", "17:20" to "18:40", "18:50" to "20:10"
+        )
+        
+        val times1Hour = listOf(
+            "08:00" to "09:00", "09:05" to "10:05", "10:20" to "11:20", "11:25" to "12:25",
+            "12:30" to "13:30", "13:35" to "14:35", "14:35" to "14:35", "14:35" to "14:35"
+        )
+        
+        val times45Min = listOf(
+            "08:00" to "08:45", "08:55" to "09:40", "09:45" to "10:30", "11:00" to "11:45",
+            "11:50" to "12:35", "12:40" to "13:25", "13:25" to "13:25", "13:25" to "13:25"
         )
 
         fun parseTimeString(timeStr: String): Pair<Int, Int>? {
@@ -359,6 +366,20 @@ class MainActivity : AppCompatActivity() {
             containerNewPairs?.addView(pairRow)
             newPairViews.add(pairRow)
         }
+
+        fun applyPreset(times: List<Pair<String, String>>) {
+            newPairViews.forEachIndexed { index, rowView ->
+                if (index < times.size) {
+                    val pair = times[index]
+                    rowView.findViewById<TextInputEditText>(R.id.editStartTime).setText(pair.first)
+                    rowView.findViewById<TextInputEditText>(R.id.editEndTime).setText(pair.second)
+                }
+            }
+        }
+
+        chipDefault?.setOnClickListener { applyPreset(defaultTimes) }
+        chip1Hour?.setOnClickListener { applyPreset(times1Hour) }
+        chip45Min?.setOnClickListener { applyPreset(times45Min) }
 
         newPairViews.forEachIndexed { index, v ->
             val nextV = if (index < newPairViews.size - 1) newPairViews[index + 1] else null
@@ -794,7 +815,13 @@ class MainActivity : AppCompatActivity() {
                 
                 val gistToken = prefs.getString("gist_token", "") ?: ""
                 
-                module.callAttr("start_server", BuildConfig.VERSION_NAME, androidId, finalGistId, gistToken)
+                module.callAttr("start_server", 
+                    BuildConfig.VERSION_NAME, 
+                    androidId, 
+                    finalGistId, 
+                    gistToken,
+                    filesDir.absolutePath
+                )
 
                 updateLoadingText("Ожидание сервера…")
                 if (waitForServer(SERVER_HOST, SERVER_PORT, SERVER_POLL_RETRIES, SERVER_POLL_DELAY_MS)) {

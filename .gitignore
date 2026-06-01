@@ -22,6 +22,7 @@ instance/
 local.properties
 build/
 app/build/
+.artifacts/
 
 # Kotlin/Java
 *.class

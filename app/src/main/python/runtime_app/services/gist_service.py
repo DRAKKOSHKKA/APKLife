@@ -3,8 +3,20 @@ import json
 import os
 from pathlib import Path
 
+from datetime import datetime, timedelta
+
+import threading
+
 FILENAME = "call_schedule.json"
 CACHE_PATH = Path("cache") / "call_schedule_offline.json"
+
+_MEM_CACHE = {
+    "data": {},
+    "expires_at": datetime.min,
+    "is_updating": False,
+    "lock": threading.Lock()
+}
+_CACHE_TTL = timedelta(minutes=15)
 
 def _ensure_cache_dir():
     CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -21,15 +33,16 @@ def _write_local_cache(data: dict):
     _ensure_cache_dir()
     CACHE_PATH.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
-def get_call_schedule() -> dict:
-    """Получает расписание звонков из GitHub Gist с поддержкой оффлайн-кеша."""
+from services.http_client import http_client
+
+def _bg_update_gist():
+    """Background task to fetch gist without blocking."""
     gist_id = os.environ.get("GITHUB_GIST_ID", "")
     github_token = os.environ.get("GITHUB_TOKEN", "")
-
-    local_data = _read_local_cache()
-
     if not gist_id:
-        return local_data
+        with _MEM_CACHE["lock"]:
+            _MEM_CACHE["is_updating"] = False
+        return
 
     url = f"https://api.github.com/gists/{gist_id}"
     headers = {"Accept": "application/vnd.github.v3+json"}
@@ -37,20 +50,44 @@ def get_call_schedule() -> dict:
         headers["Authorization"] = f"token {github_token}"
 
     try:
-        response = requests.get(url, headers=headers, timeout=5)
-        if response.status_code == 200:
-            gist_data = response.json()
-            file_data = gist_data.get("files", {}).get(FILENAME, {})
+        # Используем http_client для учета оффлайн-статуса
+        status, payload, _ = http_client.get_json_with_meta(url, headers=headers, timeout=(2, 5))
+
+        if status == 200 and payload:
+            file_data = payload.get("files", {}).get(FILENAME, {})
             content = file_data.get("content", "{}")
             remote_data = json.loads(content)
 
-            # Сохраняем в локальный кеш для оффлайн доступа
             _write_local_cache(remote_data)
-            return remote_data
+            with _MEM_CACHE["lock"]:
+                _MEM_CACHE["data"] = remote_data
+                _MEM_CACHE["expires_at"] = datetime.now() + _CACHE_TTL
+        else:
+            with _MEM_CACHE["lock"]:
+                _MEM_CACHE["expires_at"] = datetime.now() + timedelta(minutes=5)
     except Exception as e:
-        print(f"Error fetching gist: {e}")
+        print(f"Error fetching gist in background: {e}")
+        with _MEM_CACHE["lock"]:
+            _MEM_CACHE["expires_at"] = datetime.now() + timedelta(minutes=5)
+    finally:
+        with _MEM_CACHE["lock"]:
+            _MEM_CACHE["is_updating"] = False
 
-    return local_data
+def get_call_schedule() -> dict:
+    """Получает расписание звонков. Использует фоновое обновление для предотвращения фризов."""
+    now = datetime.now()
+
+    with _MEM_CACHE["lock"]:
+        # Если данных вообще нет, пытаемся прочитать с диска (один раз)
+        if not _MEM_CACHE["data"]:
+            _MEM_CACHE["data"] = _read_local_cache()
+
+        # Если данные просрочены и сейчас не обновляются - запускаем фон
+        if now > _MEM_CACHE["expires_at"] and not _MEM_CACHE["is_updating"]:
+            _MEM_CACHE["is_updating"] = True
+            threading.Thread(target=_bg_update_gist, daemon=True).start()
+
+        return _MEM_CACHE["data"]
 
 def update_call_schedule(date_str: str, content: str) -> bool:
     """Обновляет или добавляет запись в расписание звонков в Gist."""

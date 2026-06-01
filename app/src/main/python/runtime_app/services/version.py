@@ -10,6 +10,8 @@ from services.config import settings
 from services.http_client import http_client as default_http_client
 from services.logger import setup_logger
 
+import threading
+
 logger = setup_logger(__name__)
 
 # Позволяет подменять клиент для тестов без изменения глобального синглтона
@@ -21,18 +23,20 @@ _CACHE_TTL = timedelta(minutes=10)
 _MAX_BACKOFF_SECONDS = 60 * 30
 _BASE_BACKOFF_SECONDS = 60
 
+_CACHE_LOCK = threading.Lock()
 _CACHE: dict[str, object] = {
     "expires_at": datetime.min,
     "next_allowed_check_at": datetime.min,
     "consecutive_failures": 0,
     "etag_remote_commit": None,
     "etag_release": None,
+    "is_updating": False,
     "data": {
         "local_commit": None,
         "remote_commit": None,
         "latest_release": None,
         "is_update_available": False,
-        "status_text": "Проверка обновлений недоступна.",
+        "status_text": "Проверка обновлений...",
         "last_checked_at": None,
     },
 }
@@ -60,20 +64,22 @@ def _backoff_seconds(failures: int) -> int:
 
 
 def _set_failure_backoff(reason: str) -> None:
-    raw_failures = _CACHE.get("consecutive_failures", 0)
-    failures = int(raw_failures) if isinstance(raw_failures, int | str) else 0
-    failures += 1
-    _CACHE["consecutive_failures"] = failures
-    delay = _backoff_seconds(failures)
-    _CACHE["next_allowed_check_at"] = _utcnow() + timedelta(seconds=delay)
+    with _CACHE_LOCK:
+        raw_failures = _CACHE.get("consecutive_failures", 0)
+        failures = int(raw_failures) if isinstance(raw_failures, int | str) else 0
+        failures += 1
+        _CACHE["consecutive_failures"] = failures
+        delay = _backoff_seconds(failures)
+        _CACHE["next_allowed_check_at"] = _utcnow() + timedelta(seconds=delay)
     logger.warning(
         "version_check_backoff reason=%s failures=%s delay_seconds=%s", reason, failures, delay
     )
 
 
 def _set_success() -> None:
-    _CACHE["consecutive_failures"] = 0
-    _CACHE["next_allowed_check_at"] = _utcnow()
+    with _CACHE_LOCK:
+        _CACHE["consecutive_failures"] = 0
+        _CACHE["next_allowed_check_at"] = _utcnow()
 
 
 def _get_local_commit() -> str | None:
@@ -210,33 +216,10 @@ def _compose_status_text(local_version: str, latest_release: str | None, failed:
     return f"Текущая версия: {local_version}. Данные GitHub временно недоступны."
 
 
-def get_version_status() -> dict[str, object]:
+def _bg_update_version():
+    """Background task to fetch version info without blocking the main request."""
     now = _utcnow()
-    cached_data = _CACHE.get("data")
-    if not isinstance(cached_data, dict):
-        cached_data = {}
-
     local_version = settings.app_version
-    expires_at = _CACHE.get("expires_at")
-
-    if isinstance(expires_at, datetime) and now < expires_at:
-        return cached_data
-
-    next_allowed = _CACHE.get("next_allowed_check_at")
-    if isinstance(next_allowed, datetime) and now < next_allowed:
-        data = {
-            **cached_data,
-            "local_version": local_version,
-            "is_update_available": bool(
-                isinstance(cached_data.get("latest_release"), str)
-                and local_version.lstrip('v') != str(cached_data.get("latest_release")).lstrip('v')
-            ),
-            "status_text": "Ожидание следующей попытки проверки...",
-            "last_checked_at": now.isoformat(timespec="seconds"),
-        }
-        _CACHE["data"] = data
-        return data
-
     had_failure = False
     rate_limit_message: str | None = None
     started = perf_counter()
@@ -264,9 +247,6 @@ def get_version_status() -> dict[str, object]:
         if latest_release_tag:
             is_update_available = latest_release_tag.lstrip('v') != local_version.lstrip('v')
 
-        # Определяем тип обновления (Release или Pre-Release)
-        # В GitHub API 'prerelease' булево поле, но мы парсим только тег в текущем коде
-        # Для простоты: если в теге есть 'beta', 'alpha', 'rc', то это Pre-Release
         update_type = "Release"
         if latest_release_tag and any(x in latest_release_tag.lower() for x in ["beta", "alpha", "rc", "pre"]):
             update_type = "Pre-Release"
@@ -281,21 +261,40 @@ def get_version_status() -> dict[str, object]:
             "latency_ms": latency_ms,
             "update_type": update_type
         }
-        _CACHE["data"] = data
-        _CACHE["expires_at"] = now + _CACHE_TTL
-        return data
-    except Exception:  # noqa: BLE001
+        with _CACHE_LOCK:
+            _CACHE["data"] = data
+            _CACHE["expires_at"] = now + _CACHE_TTL
+            _CACHE["is_updating"] = False
+    except Exception:
         logger.exception("unexpected_version_check_failure")
         _set_failure_backoff("unexpected_exception")
-        data = {
-            "local_version": local_version,
-            "latest_release": None,
-            "is_update_available": False,
-            "status_text": "Ошибка при проверке обновлений.",
-            "last_checked_at": now.isoformat(timespec="seconds"),
-            "latency_ms": 0,
-            "update_type": "Unknown"
-        }
-        _CACHE["data"] = data
-        _CACHE["expires_at"] = now + _CACHE_TTL
-        return data
+        with _CACHE_LOCK:
+            _CACHE["is_updating"] = False
+
+
+def get_version_status() -> dict[str, object]:
+    """Returns version info. Uses background refresh to avoid blocking."""
+    now = _utcnow()
+    with _CACHE_LOCK:
+        cached_data = _CACHE.get("data")
+        if not isinstance(cached_data, dict):
+            cached_data = {}
+
+        expires_at = _CACHE.get("expires_at")
+        next_allowed = _CACHE.get("next_allowed_check_at")
+        is_updating = _CACHE.get("is_updating")
+
+        # Если данные свежие - отдаем сразу
+        if isinstance(expires_at, datetime) and now < expires_at:
+            return cached_data
+
+        # Если мы оффлайн (был недавний сбой) - отдаем что есть
+        if isinstance(next_allowed, datetime) and now < next_allowed:
+            return cached_data
+
+        # Если обновление еще не запущено - запускаем его в фоне
+        if not is_updating:
+            _CACHE["is_updating"] = True
+            threading.Thread(target=_bg_update_version, daemon=True).start()
+
+        return cached_data
