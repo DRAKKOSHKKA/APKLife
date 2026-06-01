@@ -1,10 +1,14 @@
 # APKLife 📱🦠
 
-[![License](https://img.shields.io/github/license/drakkoshkka/APKLife?style=flat-square)](LICENSE)
-[![GitHub release](https://img.shields.io/github/v/release/drakkoshkka/APKLife?style=flat-square)](https://github.com/drakkoshkka/APKLife/releases)
-[![GitHub stars](https://img.shields.io/github/stars/drakkoshkka/APKLife?style=flat-square)](https://github.com/drakkoshkka/APKLife/stargazers)
+[![Download RuStore](https://img.shields.io/badge/Download-RuStore-blue.svg?style=for-the-badge&logo=android)](https://www.rustore.ru/catalog/app/drakk.apklife.ru)
+[![GitHub release](https://img.shields.io/github/v/release/drakkoshkka/APKLife?style=for-the-badge&logo=github)](https://github.com/drakkoshkka/APKLife/releases)
+[![License: ALPL](https://img.shields.io/badge/License-ALPL-red.svg?style=for-the-badge)](LICENSE.md)
 
 **APKLife** — это мобильное Android-приложение, сочетающее в себе веб-технологии (HTML/CSS/JavaScript) и возможности нативной платформы. Проект представляет собой нативное приложение для Android устройств, позволяющее просматривать рассписание в более удобной форме.
+
+## Лицензия
+Этот проект защищен авторской лицензией **ALPL** (APKLife Proprietary License).
+Подробные условия использования, ограничения и порядок получения разрешения на модификацию описаны в файле [LICENSE.md](LICENSE.md).
 
 ---
 
