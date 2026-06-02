@@ -1,19 +1,48 @@
 {% set is_viewing_today = false %}
+{% set today_lessons_list = none %}
+{% set today_day_str = "" %}
 {% if schedule %}
-    {% for day in schedule.keys() %}
-        {% if day.startswith(today_short) or day.startswith(today_full) %}
+    {% for day, day_lessons in schedule.items() %}
+        {% if (day.startswith(today_short) or day.startswith(today_full)) and week_id == current_week_id %}
             {% set is_viewing_today = true %}
+            {% set today_lessons_list = day_lessons %}
+            {% set today_day_str = day %}
         {% endif %}
     {% endfor %}
 {% endif %}
 
-{% if schedule_message %}
-<div class="alert alert-info py-2 mb-3 mt-5">
-    <i class="bi bi-info-circle me-2"></i> {{ schedule_message }}
-</div>
+{% set is_after_last_lesson_today = true %}
+{% if is_viewing_today and today_lessons_list %}
+    {% set is_sat_today = 'Суббота' in today_day_str or 'Сб' in today_day_str %}
+    {% set current_day_calls_today = call_schedule.saturday_items if is_sat_today else call_schedule.weekday_items %}
+    {% set day_lessons_times_today = current_day_calls_today | selectattr('type', 'equalto', 'lesson') | list %}
+
+    {% set day_lessons_only_today = today_lessons_list | selectattr('type', 'equalto', 'lesson') | list %}
+    {% set last_lesson_today = day_lessons_only_today | last if day_lessons_only_today else none %}
+    {% if last_lesson_today %}
+        {% set last_call_today = day_lessons_times_today[last_lesson_today.index - 1] if last_lesson_today.index <= day_lessons_times_today|length else none %}
+        {% if last_call_today %}
+            {% set eh, em = last_call_today.end.split(':') | map('int') %}
+            {% set last_end_total_today = eh * 60 + em %}
+            {% if call_schedule.current_total_minutes < last_end_total_today %}
+                {% set is_after_last_lesson_today = false %}
+            {% endif %}
+        {% endif %}
+    {% endif %}
 {% endif %}
 
-{% if call_schedule.active_item and call_schedule.active_item.type == 'break' and is_viewing_today %}
+{% if schedule_message %}
+<script>
+    // Показываем сообщение об актуальности через тост
+    window.addEventListener('DOMContentLoaded', () => {
+        if (typeof showToast === 'function') {
+            showToast("{{ schedule_message }}", "info", "bi-info-circle");
+        }
+    });
+</script>
+{% endif %}
+
+{% if call_schedule.active_item and call_schedule.active_item.type == 'break' and is_viewing_today and not is_after_last_lesson_today %}
 <div class="alert alert-info break-alert mb-3 expressive-entrance" role="alert">
     <div class="d-flex align-items-center justify-content-between">
         <div>
@@ -29,15 +58,34 @@
 
 {% for day, lessons in schedule.items() %}
 {% set is_sat = 'Суббота' in day or 'Сб' in day %}
-{% set is_today = day.startswith(today_short) or day.startswith(today_full) %}
+{% set is_today = (day.startswith(today_short) or day.startswith(today_full)) and week_id == current_week_id %}
 {% set current_day_calls = call_schedule.saturday_items if is_sat else call_schedule.weekday_items %}
 {# Фильтруем только уроки для сопоставления по индексу #}
 {% set day_lessons_times = current_day_calls | selectattr('type', 'equalto', 'lesson') | list %}
 
-<div class="card mb-3 shadow-sm md3-card">
+{# Проверка: закончились ли пары сегодня для этой группы #}
+{% set is_after_last_lesson = true %}
+{% if is_today and lessons %}
+    {% set day_lessons_only = lessons | selectattr('type', 'equalto', 'lesson') | list %}
+    {% set last_lesson_for_day = day_lessons_only | last if day_lessons_only else none %}
+    {% if last_lesson_for_day %}
+        {% set last_call = day_lessons_times[last_lesson_for_day.index - 1] if last_lesson_for_day.index <= day_lessons_times|length else none %}
+        {% if last_call %}
+            {% set eh, em = last_call.end.split(':') | map('int') %}
+            {% set last_end_total = eh * 60 + em %}
+            {% if call_schedule.current_total_minutes < last_end_total %}
+                {% set is_after_last_lesson = false %}
+            {% endif %}
+        {% endif %}
+    {% endif %}
+{% elif not is_today %}
+    {% set is_after_last_lesson = false %}
+{% endif %}
+
+<div class="card mb-3 shadow-sm md3-card {% if is_today %}today-card{% endif %}">
 	<div class="card-header bg-light d-flex align-items-center justify-content-between">
 		<h5 class="card-title mb-0">{{ day }}</h5>
-        {% if call_schedule.active_item and is_today and (call_schedule.active_item.type == 'lesson' or call_schedule.active_item.type == 'break') %}
+        {% if call_schedule.active_item and is_today and not is_after_last_lesson and (call_schedule.active_item.type == 'lesson' or call_schedule.active_item.type == 'break') %}
         <div id="countdown-timer" class="md3-timer-badge {% if call_schedule.active_item.type == 'break' %}break-timer{% endif %}" data-end="{{ call_schedule.active_item.end_iso }}">
             <i class="bi {% if call_schedule.active_item.type == 'break' %}bi-cup-hot{% else %}bi-stopwatch{% endif %}"></i>
             {% set raw_label = call_schedule.active_item.label %}

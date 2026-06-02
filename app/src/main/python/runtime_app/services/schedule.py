@@ -117,7 +117,7 @@ def detect_active_day(schedule: dict[str, Any], day_param: str | None) -> str | 
     return next(iter(schedule))
 
 
-def mark_current_lessons(schedule: dict[str, Any], active_day: str | None, test_time: str | None = None):
+def mark_current_lessons(schedule: dict[str, Any], active_day: str | None, week_id: int | None = None, test_time: str | None = None):
     """
     Помечает уроки, которые идут в данный момент (МСК).
     Поддерживает параметр test_time в формате 'ЧЧ:ММ' для отладки.
@@ -137,8 +137,9 @@ def mark_current_lessons(schedule: dict[str, Any], active_day: str | None, test_
     today_short = ru_days[weekday]
     today_full = ru_days_full[weekday]
 
-    # Если мы не в режиме тестирования, то подсвечиваем только сегодня
-    if not test_time and not (active_day.startswith(today_short) or active_day.startswith(today_full)):
+    # Если мы не в режиме тестирования, то подсвечиваем только на текущей неделе и только сегодня
+    current_week = get_current_week()
+    if not test_time and (week_id != current_week or not (active_day.startswith(today_short) or active_day.startswith(today_full))):
         return
 
     is_sat = "Суббота" in active_day or "Сб" in active_day
@@ -327,7 +328,7 @@ def load_schedule_context(args):
 
         schedule = {day_name: [mock_schedule["days"][0]["Lessons"]] for day_name in ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб"]}
         active_day = detect_active_day(schedule, day)
-        mark_current_lessons(schedule, active_day, args.get("test_time"))
+        mark_current_lessons(schedule, active_day, active_week_id, args.get("test_time"))
 
         # Внедрение кастомного урока (Feature: Dev Injection)
         if args.get("inject_subject"):
@@ -366,7 +367,7 @@ def load_schedule_context(args):
     active_day = detect_active_day(schedule, day)
 
     # Помечаем текущие уроки (Feature: Lesson Highlighting)
-    mark_current_lessons(schedule, active_day, args.get("test_time"))
+    mark_current_lessons(schedule, active_day, week_id, args.get("test_time"))
 
     # Внедрение кастомного урока (Feature: Dev Injection)
     if args.get("inject_subject"):
@@ -488,7 +489,7 @@ def force_refresh_context(args):
     active_day = detect_active_day(schedule, args.get("day"))
 
     # Помечаем текущие уроки (Feature: Lesson Highlighting)
-    mark_current_lessons(schedule, active_day, args.get("test_time"))
+    mark_current_lessons(schedule, active_day, week_id, args.get("test_time"))
 
     # Внедрение кастомного урока (Feature: Dev Injection)
     if args.get("inject_subject"):

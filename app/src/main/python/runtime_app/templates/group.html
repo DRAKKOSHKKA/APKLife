@@ -45,8 +45,9 @@
 
             <div class="day-chips-container">
                 {% for day in days_list %}
+                {% set is_today_chip = (day.startswith(today_short) or day.startswith(today_full)) and week_id == current_week_id %}
                 <a href="/group/?group_name={{ group_info.SearchString|urlencode }}{% if week_id is not none %}&week_id={{ week_id }}{% endif %}&day={{ day.split(' ')[0] }}{% if mock_data %}&mock_data={{ mock_data }}{% endif %}{% if test_time %}&test_time={{ test_time|urlencode }}{% endif %}{% if time_offset %}&time_offset={{ time_offset }}{% endif %}&lang={{ lang }}"
-                   class="day-chip {% if active_day and day.split(' ')[0] == active_day.split(' ')[0] %}active{% endif %}">
+                   class="day-chip {% if active_day and day.split(' ')[0] == active_day.split(' ')[0] %}active{% endif %} {% if is_today_chip %}today-chip-highlight{% endif %}">
                     {{ day.split(" ")[1].split(".")[0] }}
                 </a>
                 {% endfor %}

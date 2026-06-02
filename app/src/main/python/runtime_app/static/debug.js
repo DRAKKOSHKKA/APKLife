@@ -28,6 +28,10 @@ const DebugModule = {
         // Restore font scale
         const savedScale = localStorage.getItem("debug_font_scale");
         if (savedScale) this.setFontScale(savedScale, false);
+
+        // Restore font family
+        const savedFont = localStorage.getItem("debug_font_family");
+        if (savedFont) this.setFontFamily(savedFont, false);
     },
 
     loadFlags() {
@@ -214,6 +218,29 @@ const DebugModule = {
         }
         const range = document.querySelector('input[oninput*="setFontScale"]');
         if (range) range.value = scale;
+    },
+
+    setFontFamily(font, save = true) {
+        const families = {
+            'standard': 'var(--font-standard)',
+            'manrope': 'var(--font-manrope)',
+            'google': 'var(--font-google)',
+            'apple': 'var(--font-apple)',
+            'jetbrains': 'var(--font-jetbrains)',
+            'fira': 'var(--font-fira)',
+            'system': 'var(--font-system)'
+        };
+
+        const value = families[font] || families['standard'];
+        document.documentElement.style.setProperty('--app-font-family', value);
+
+        if (save) {
+            localStorage.setItem("debug_font_family", font);
+            this.log("info", "Font family changed to: " + font);
+        }
+
+        const select = document.getElementById("font-family-select");
+        if (select) select.value = font;
     },
 
     async inspectCache() {

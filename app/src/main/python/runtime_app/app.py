@@ -51,8 +51,10 @@ def create_app() -> Flask:
         today_full = ru_days_full[now_msk.weekday()]
 
         from services.http_client import is_probably_offline
+        from services.utils_schedule import get_current_week
         version_info = get_version_status()
         is_offline = is_probably_offline()
+        current_week_id = get_current_week()
 
         return {
             "version_status": version_info,
@@ -68,7 +70,8 @@ def create_app() -> Flask:
             "mock_data": mock_data,
             "today_short": today_short,
             "today_full": today_full,
-            "now_msk": now_msk
+            "now_msk": now_msk,
+            "current_week_id": current_week_id
         }
 
     @app.errorhandler(Exception)

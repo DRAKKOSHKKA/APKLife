@@ -37,6 +37,17 @@
 	--md3-success-container: #c8e6c9;
 	--md3-warning: #b26a00;
 	--md3-warning-container: #ffe0b2;
+
+    /* Fonts families */
+    --font-standard: "Inter", "Roboto", sans-serif;
+    --font-manrope: "Manrope", sans-serif;
+    --font-google: "Outfit", sans-serif;
+    --font-apple: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --font-jetbrains: "JetBrains Mono", monospace;
+    --font-fira: "Fira Code", monospace;
+    --font-system: system-ui, -apple-system, sans-serif;
+
+    --app-font-family: var(--font-standard);
 }
 
 body.dark-mode {
@@ -78,7 +89,7 @@ body.dark-mode {
 }
 
 body {
-	font-family: "Inter", "Roboto", sans-serif;
+	font-family: var(--app-font-family);
 	background-color: var(--md3-background);
 	color: var(--md3-on-background);
 	-webkit-font-smoothing: antialiased;
@@ -242,6 +253,20 @@ body.dark-mode header {
 	border-radius: 16px;
 	box-shadow: none;
 	overflow: hidden;
+}
+
+.today-card {
+    border: 1px solid var(--md3-primary) !important;
+    box-shadow: 0 4px 12px rgba(103, 80, 164, 0.1) !important;
+}
+
+.today-card .card-header {
+    background-color: var(--md3-primary-container) !important;
+}
+
+.today-card .card-title {
+    color: var(--md3-on-primary-container) !important;
+    font-weight: 700 !important;
 }
 
 .search-card {
@@ -608,19 +633,91 @@ body.dark-mode .md3-timer-badge i {
 	font-size: 0.9rem;
 }
 
-.offline-indicator {
+/* MD3 Snackbar (Toast) System */
+.md3-snackbar {
     position: fixed;
-    top: 64px;
-    left: 0;
-    right: 0;
-    z-index: 1090;
-    border-radius: 0 !important;
-    text-align: center;
-    margin: 0;
-    padding: 8px;
-    font-weight: 600;
-    box-shadow: 0 4px 10px rgba(0,0,0,0.1);
-    animation: slideDown 0.3s var(--md3-motion-expressive);
+    bottom: 100px; /* Выше FAB и нижнего меню */
+    left: 50%;
+    transform: translateX(-50%) translateY(200%);
+    z-index: 3000;
+    width: min(94%, 400px);
+    transition: transform 0.5s var(--md3-motion-emphasized), opacity 0.3s;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.md3-snackbar.show {
+    transform: translateX(-50%) translateY(0);
+    opacity: 1;
+    pointer-events: auto;
+}
+
+.md3-snackbar-container {
+    background-color: var(--md3-surface-container-highest);
+    color: var(--md3-on-surface);
+    border: 1px solid var(--md3-outline-variant);
+    border-radius: 16px;
+    padding: 14px 18px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+}
+
+.md3-snackbar-icon {
+    width: 32px;
+    height: 32px;
+    background-color: var(--md3-secondary-container);
+    color: var(--md3-on-secondary-container);
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 18px;
+    flex-shrink: 0;
+}
+
+.md3-snackbar-text {
+    flex-grow: 1;
+    font-size: 13.5px;
+    font-weight: 500;
+    line-height: 1.4;
+}
+
+.md3-snackbar-close {
+    background: var(--md3-surface-container-lowest);
+    border: 1px solid var(--md3-outline-variant);
+    color: var(--md3-on-surface-variant);
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+    cursor: pointer;
+    transition: all 0.2s;
+}
+
+.md3-snackbar-close:hover {
+    background-color: var(--md3-error-container);
+    color: var(--md3-on-error-container);
+    border-color: var(--md3-error);
+}
+
+/* Специальные стили для типов уведомлений */
+.md3-snackbar.type-warning .md3-snackbar-icon {
+    background-color: var(--md3-error);
+    color: var(--md3-on-error);
+}
+
+.md3-snackbar.type-warning .md3-snackbar-container {
+    border-color: var(--md3-error);
+}
+
+.md3-snackbar.type-info .md3-snackbar-icon {
+    background-color: var(--md3-primary);
+    color: var(--md3-on-primary);
 }
 
 @keyframes slideDown {
@@ -1580,6 +1677,10 @@ body.dark-mode .modal-footer {
     color: var(--md3-on-secondary-container);
     border-color: transparent;
     font-weight: 600;
+}
+
+.today-chip-highlight {
+    border: 2px solid var(--md3-primary) !important;
 }
 
 .day-chip.active::before {

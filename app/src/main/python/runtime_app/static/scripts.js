@@ -39,6 +39,7 @@ const btnVerifyDevCode = document.getElementById("btnVerifyDevCode");
 const closeDevAuthBtn = document.getElementById("closeModalDevAuth");
 const devCodeInput = document.getElementById("dev-code-input");
 const btnDisableDevMode = document.getElementById("btnDisableDevMode");
+const snackbar = document.getElementById("md3-snackbar");
 
 // Ключ для хранения статуса режима разработчика в LocalStorage браузера
 const DEV_KEY = "devMode";
@@ -55,14 +56,63 @@ function updateLanguage(lang) {
 }
 
 /**
+ * Показывает компактное уведомление (Toast) в стиле Material Design 3.
+ */
+let toastTimeout = null;
+function showToast(message, type = "default", iconClass = "bi-info-circle") {
+    if (!snackbar) return;
+
+    const textEl = snackbar.querySelector(".md3-snackbar-text");
+    const iconEl = snackbar.querySelector(".md3-snackbar-icon i");
+
+    if (textEl) textEl.textContent = message;
+    if (iconEl) {
+        iconEl.className = `bi ${iconClass}`;
+    }
+
+    // Снимаем старые типы
+    snackbar.classList.remove("type-warning", "type-info");
+    if (type !== "default") {
+        snackbar.classList.add(`type-${type}`);
+    }
+
+    snackbar.classList.add("show");
+
+    if (toastTimeout) clearTimeout(toastTimeout);
+
+    // Автоматическое скрытие через 5 секунд (кроме критических ошибок)
+    if (type !== "warning") {
+        toastTimeout = setTimeout(() => {
+            hideToast();
+        }, 5000);
+    }
+}
+
+function hideToast() {
+    if (snackbar) snackbar.classList.remove("show");
+}
+
+/**
  * Показывает или скрывает плашку "Вы работаете без интернета" вверху страницы.
  * Теперь учитывает переключатель имитации оффлайна (Mock Offline Switch).
  */
+let lastOfflineStatus = null;
 function setOfflineIndicator(isOffline) {
-	if (!offlineIndicator) return;
 	const mockOffline = document.getElementById("mockOfflineSwitch")?.checked;
     const finalOffline = !!(isOffline || mockOffline);
-	offlineIndicator.classList.toggle("d-none", !finalOffline);
+
+    if (finalOffline !== lastOfflineStatus) {
+        if (finalOffline) {
+            showToast("Вы работаете в оффлайн-режиме", "warning", "bi-wifi-off");
+        } else if (lastOfflineStatus !== null) {
+            // Если интернет появился - просто скрываем тост оффлайна или показываем успех
+            if (snackbar && snackbar.classList.contains("type-warning")) {
+                hideToast();
+            }
+            showToast("Соединение восстановлено", "default", "bi-wifi");
+        }
+        lastOfflineStatus = finalOffline;
+    }
 
     // Обновляем текст в Bento-модалке, если она открыта
     const statusText = document.getElementById("status-network-text");
@@ -415,6 +465,11 @@ async function refreshScheduleInBackground() {
 			};
 			setOfflineIndicator(!!payload.offline || !navigator.onLine);
 
+            // Если пришло сервисное сообщение об актуальности - показываем его
+            if (payload.message) {
+                showToast(payload.message, "info", "bi-info-circle");
+            }
+
             // Re-initialize timer if active item changed
             initCountdownTimer();
 		}
@@ -510,17 +565,20 @@ function initCountdownTimer() {
 
         // --- УВЕДОМЛЕНИЕ ДЛЯ ANDROID ---
         if (window.AndroidNotification) {
-            let label = "Пара идет";
             const badge = document.querySelector(".md3-timer-badge");
             if (badge) {
+                let label = "Пара идет";
                 if (badge.classList.contains("break-timer")) {
                     label = "Перемена";
                 } else {
                     const currentLessonTitle = document.querySelector(".current-lesson .subject")?.textContent;
                     if (currentLessonTitle) label = currentLessonTitle.trim();
                 }
+                window.AndroidNotification.updateNotification(label, `Осталось ${timeStr}`);
+            } else {
+                // Если бейджа на странице нет - значит пары закончились или еще не начались
+                window.AndroidNotification.clearNotification();
             }
-            window.AndroidNotification.updateNotification(label, `Осталось ${timeStr}`);
         }
         // ------------------------------
 
