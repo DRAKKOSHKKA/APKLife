@@ -15,4 +15,12 @@
     <string name="admin_mode_enabled">Режим администратора включен</string>
     <string name="admin_mode_disabled">Режим администратора выключен</string>
     <string name="global_schedule_desc">Изменение времени звонков для всех пользователей на выбранный день</string>
+    <string name="search_placeholder">Поиск группы, учителя или кабинета</string>
+    <string name="experimental_ui">Experimental new UI</string>
+    <string name="ui_v2_title">UI v2 Experimental</string>
+    <string name="ui_v2_desc">Это экспериментальный нативный интерфейс. Вы можете переключиться обратно в настройках.</string>
+    <string name="dev_options">DEV Options</string>
+    <string name="recent_or_popular">Недавние или популярные</string>
+    <string name="calls">Звонки</string>
+    <string name="back">Назад</string>
 </resources>

@@ -72,6 +72,7 @@ class MainActivity : AppCompatActivity() {
     // UI-элементы
     private lateinit var webView: WebView
     private lateinit var swipeRefresh: SwipeRefreshLayout
+    private lateinit var fragmentContainer: View
     private lateinit var splashOverlay: RelativeLayout
     private lateinit var errorOverlay: LinearLayout
     private lateinit var errorMessage: TextView
@@ -160,11 +161,21 @@ class MainActivity : AppCompatActivity() {
         startFlaskServer()
     }
 
-    private fun showAdminMenu() {
+    private fun showNativeUi() {
+        swipeRefresh.visibility = View.GONE
+        fragmentContainer.visibility = View.VISIBLE
+        
+        supportFragmentManager.beginTransaction()
+            .replace(R.id.fragment_container, SearchV2Fragment())
+            .commit()
+    }
+
+    internal fun showAdminMenu() {
         val options = arrayOf(
             getString(R.string.global_schedule),
             "Генератор кода доступа",
-            "Настройка GitHub Gist"
+            "Настройка GitHub Gist",
+            getString(R.string.dev_options)
         )
         MaterialAlertDialogBuilder(this)
             .setTitle(R.string.admin_menu)
@@ -173,8 +184,28 @@ class MainActivity : AppCompatActivity() {
                     0 -> showGlobalScheduleDialog()
                     1 -> showTokenGeneratorDialog()
                     2 -> showGistSettingsDialog()
+                    3 -> showDevOptionsDialog()
                 }
             }
+            .show()
+    }
+
+    private fun showDevOptionsDialog() {
+        val experimentalUiKey = "experimental_ui"
+        val isExperimentalUi = prefs.getBoolean(experimentalUiKey, false)
+        
+        val items = arrayOf(getString(R.string.experimental_ui))
+        val checkedItems = booleanArrayOf(isExperimentalUi)
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.dev_options)
+            .setMultiChoiceItems(items, checkedItems) { _, which, isChecked ->
+                if (which == 0) {
+                    prefs.edit().putBoolean(experimentalUiKey, isChecked).apply()
+                    Toast.makeText(this, "Перезапустите приложение для применения изменений", Toast.LENGTH_LONG).show()
+                }
+            }
+            .setPositiveButton("OK", null)
             .show()
     }
 
@@ -651,6 +682,7 @@ class MainActivity : AppCompatActivity() {
     private fun bindViews() {
         webView = findViewById(R.id.webView)
         swipeRefresh = findViewById(R.id.swipeRefresh)
+        fragmentContainer = findViewById(R.id.fragment_container)
         splashOverlay = findViewById(R.id.splashOverlay)
         errorOverlay = findViewById(R.id.errorOverlay)
         errorMessage = findViewById(R.id.errorMessage)
@@ -825,7 +857,15 @@ class MainActivity : AppCompatActivity() {
 
                 updateLoadingText("Ожидание сервера…")
                 if (waitForServer(SERVER_HOST, SERVER_PORT, SERVER_POLL_RETRIES, SERVER_POLL_DELAY_MS)) {
-                    mainHandler.post { webView.loadUrl(SERVER_URL) }
+                    mainHandler.post {
+                        if (prefs.getBoolean("experimental_ui", false)) {
+                            serverReady = true
+                            hideSplashWithAnimation()
+                            showNativeUi()
+                        } else {
+                            webView.loadUrl(SERVER_URL)
+                        }
+                    }
                 } else {
                     mainHandler.post { showError("Сервер не запустился за 60 секунд.") }
                 }

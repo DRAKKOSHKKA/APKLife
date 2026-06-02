@@ -26,6 +26,29 @@ def group_page():
     return response
 
 
+@bp_group.route("/api/schedule", methods=["GET"])
+def schedule_api():
+    """Return raw schedule data as JSON."""
+    context = load_schedule_context(request.args)
+    # Schedule might be a complex object, we might need to serialize it
+    # For now, let's just try returning the context
+    return jsonify({
+        "ok": bool(context.get("schedule")),
+        "group_info": context.get("group_info"),
+        "schedule": context.get("schedule"),
+        "current_week": context.get("current_week"),
+        "selected_week": context.get("selected_week"),
+        "weeks": context.get("weeks")
+    })
+
+
+@bp_group.route("/api/calls", methods=["GET"])
+def calls_api():
+    """Return call schedule as JSON."""
+    from services.calls import get_calls_context
+    return jsonify(get_calls_context(request.args.get("test_time")))
+
+
 @bp_group.route("/refresh", methods=["GET"])
 def refresh_page():
     """Force refresh schedule from network and return rendered fragment for UI update."""
